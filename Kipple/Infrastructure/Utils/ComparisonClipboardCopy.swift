@@ -75,6 +75,26 @@ enum ComparisonClipboardCopy {
         return !sourceChanged && isCurrent() && reader.observation == stamp ? .noSelection : .interrupted
     }
 
+    static func captureLocalSelection(
+        reader: ClipboardReader, stamp: ClipboardReader.Stamp, copy: () -> Bool
+    ) -> Result {
+        guard !Task.isCancelled, reader.observation == stamp else { return .interrupted }
+        guard reader.accessBehavior != .alwaysDeny else { return .clipboardUnavailable }
+        let pasteboard = reader.pasteboard
+        guard let backup = PasteboardSnapshot(pasteboard: pasteboard, changeCount: stamp.changeCount) else {
+            return .clipboardBackupUnavailable
+        }
+        guard reader.observation == stamp else { return .interrupted }
+
+        let handled = copy()
+        let incoming = reader.observation
+        guard incoming != stamp else { return .noSelection }
+        guard incoming.changeCount == stamp.changeCount + 1,
+              incoming.accessRevision == stamp.accessRevision else { return .interrupted }
+        let text = pasteboard.string(forType: .string) ?? ""
+        return restore(backup, replacing: incoming, text: text, reader: reader) { handled }
+    }
+
     private static func restore(
         _ backup: PasteboardSnapshot,
         replacing copy: ClipboardReader.Stamp,

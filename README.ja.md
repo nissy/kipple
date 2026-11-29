@@ -148,6 +148,8 @@ Kipple はクリップボード履歴を外部サービスへ送信しません�
 3. Applications または Spotlight から Kipple を起動します。
 4. 必要に応じてホットキーや設定を変更します。
 
+DMG 配布版は **設定 → 一般 → ソフトウェアアップデート** から更新を確認できます。既定では手動確認で、定期確認も有効にできます。確認時は GitHub Releases に接続し、インストールは利用者の操作で開始します。
+
 ## Requirements
 
 - Apple Silicon（M1以降）搭載のMac
@@ -158,6 +160,14 @@ Kipple はクリップボード履歴を外部サービスへ送信しません�
 `make run` は **Developer ID Application** 証明書で署名した開発版をビルドして起動します。事前にXcode 27以降（macOS 27 SDK）、XcodeGen、秘密鍵を含む署名証明書を用意してください。別の証明書を使う場合は、`make run DEV_CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM=YOUR_TEAM_ID` のように指定できます。
 
 ビルド間で署名の識別情報を統一してください。未署名・アドホック署名では、システム設定でKippleを有効にしても「未許可」になることがあります。署名を変更した場合は、権限の再許可とKippleの再起動が必要になることがあります。
+
+### DMG 版の更新配布
+
+1. `make bump-version VERSION=<バージョン>` でバージョンとビルド番号を更新します。Sparkle はビルド番号で新旧を判定します。
+2. DMG を作成して公証し、`make notarize-staple` の後に `make update-assets` を実行します。
+3. `build/release/github/v<バージョン>/` の `Kipple.dmg` と `appcast.xml` を、同じタグの GitHub Releases ドラフトに添付してから最新の正式リリースとして公開します。
+
+署名にはログインキーチェーンの Sparkle アカウント `com.nissy.Kipple` を使います。署名する Mac を変更する場合は、同じ秘密鍵を安全に移行してください。Sparkle を初めて搭載する版は DMG からインストールします。
 
 ## License
 

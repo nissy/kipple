@@ -1001,7 +1001,6 @@ final class WindowManager: NSObject, NSWindowDelegate {
             window.title = localizedSettingsWindowTitle()
             window.styleMask = [.titled, .closable]
             window.setContentSize(NSSize(width: 460, height: 380))
-            window.center()
             window.isReleasedWhenClosed = false
             window.titleVisibility = .visible
             window.titlebarAppearsTransparent = false
@@ -1011,6 +1010,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
 
             let coordinator = SettingsToolbarController(viewModel: viewModel)
             coordinator.attach(to: window)
+            window.center()
             settingsCoordinator = coordinator
             settingsViewModel = viewModel
 

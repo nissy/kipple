@@ -41,7 +41,7 @@
 "Note Color" = "色";
 "Toggle Display" = "表示切替";
 "Copy URL" = "URLをコピー";
-"Copy Entire Note" = "付箋全体をコピー";
+"Search with Google" = "Googleで検索";
 "Desktop Notes" = "デスクトップ付箋";
 "Default display format" = "既定の表示形式";
 "Note creation display" = "作成先のモニタ";
@@ -195,6 +195,10 @@
 "AboutWindowTitle" = "Kipple について";
 "SettingsTitleFormat" = "%1$@ %2$@";
 "Settings…" = "設定…";
+"Software Update" = "ソフトウェアアップデート";
+"Current version" = "現在のバージョン";
+"Automatically check for updates" = "アップデートを自動で確認";
+"Check for Updates…" = "アップデートを確認…";
 "Shortcut is ready to use. Hold the selected modifiers and key to capture text." = "グローバルホットキーの準備ができました。どこでも選択した修飾キーとキーを押し続けてテキストを取得します。";
 "Show in filter" = "フィルタに表示";
 "Fallback font" = "フォールバックフォント";

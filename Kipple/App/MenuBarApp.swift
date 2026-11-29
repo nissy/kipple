@@ -302,6 +302,12 @@ extension MenuBarApp {
 
 // MARK: - NSApplicationDelegate
 extension MenuBarApp: NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        #if canImport(Sparkle)
+        AppUpdater.controller?.startUpdater()
+        #endif
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         terminationController.requestTermination()
     }

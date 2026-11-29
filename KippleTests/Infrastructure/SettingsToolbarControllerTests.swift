@@ -4,9 +4,9 @@ import AppKit
 
 @MainActor
 final class SettingsToolbarControllerTests: XCTestCase {
-    func testToolbarSelectionUpdatesViewModelSequentially() {
+    func testToolbarSelectionUpdatesViewModelSequentially() throws {
         let viewModel = SettingsViewModel()
-        let controller = SettingsToolbarController(viewModel: viewModel)
+        let controller = try makeController(viewModel: viewModel)
         
         controller.toolbar(NSToolbar(identifier: "test"), didSelect: SettingsViewModel.Tab.editor.toolbarIdentifier)
         XCTAssertEqual(viewModel.selectedTab, .editor)
@@ -18,9 +18,9 @@ final class SettingsToolbarControllerTests: XCTestCase {
         XCTAssertEqual(viewModel.selectedTab, .desktopNotes)
     }
 
-    func testTabChangeDuringLayoutDefersSizingUntilLayoutCompletes() async {
+    func testTabChangeDuringLayoutDefersSizingUntilLayoutCompletes() async throws {
         let viewModel = SettingsViewModel()
-        let controller = SettingsToolbarController(viewModel: viewModel)
+        let controller = try makeController(viewModel: viewModel)
         let contentView = LayoutObservingView()
         let window = makeWindow(contentView: contentView)
         defer { window.close() }
@@ -39,9 +39,9 @@ final class SettingsToolbarControllerTests: XCTestCase {
         XCTAssertEqual(contentView.frame.size, contentView.measuredSize)
     }
 
-    func testRapidTabChangesSizeWindowOnceUsingLatestContent() async {
+    func testRapidTabChangesSizeWindowOnceUsingLatestContent() async throws {
         let viewModel = SettingsViewModel()
-        let controller = SettingsToolbarController(viewModel: viewModel)
+        let controller = try makeController(viewModel: viewModel)
         let contentView = LayoutObservingView()
         let window = makeWindow(contentView: contentView)
         defer { window.close() }
@@ -59,9 +59,9 @@ final class SettingsToolbarControllerTests: XCTestCase {
         XCTAssertEqual(contentView.frame.size, contentView.measuredSize)
     }
 
-    func testMatchingContentSizeDoesNotResizeTitledWindow() async {
+    func testMatchingContentSizeDoesNotResizeTitledWindow() async throws {
         let viewModel = SettingsViewModel()
-        let controller = SettingsToolbarController(viewModel: viewModel)
+        let controller = try makeController(viewModel: viewModel)
         let contentView = LayoutObservingView()
         let window = makeWindow(contentView: contentView)
         defer { window.close() }
@@ -73,6 +73,55 @@ final class SettingsToolbarControllerTests: XCTestCase {
         await drainMainQueue()
 
         XCTAssertTrue(window.contentSizeRequests.isEmpty)
+    }
+
+    func testNoAnimationKeepsTheInitialFrameAcrossTabs() async throws {
+        let viewModel = SettingsViewModel()
+        let controller = try makeController(viewModel: viewModel, animation: "none")
+        let contentView = LayoutObservingView()
+        let window = makeWindow(contentView: contentView)
+        defer { window.close() }
+        controller.attach(to: window)
+        let initialFrame = window.frame
+
+        XCTAssertEqual(window.animationBehavior, .none)
+        XCTAssertEqual(window.contentSizeRequests.count, 1)
+
+        for tab in SettingsViewModel.Tab.allCases {
+            contentView.measuredSize.height += 100
+            viewModel.selectedTab = tab
+            await drainMainQueue()
+            XCTAssertEqual(window.frame, initialFrame)
+        }
+        XCTAssertEqual(window.contentSizeRequests.count, 1)
+    }
+
+    func testSelectingNoAnimationCancelsPendingResize() async throws {
+        let viewModel = SettingsViewModel()
+        let defaults = try XCTUnwrap(TestUserDefaults(suiteName: nil))
+        defaults.set("fade", forKey: AppSettings.Keys.windowAnimation)
+        let controller = SettingsToolbarController(viewModel: viewModel, defaults: defaults)
+        let contentView = LayoutObservingView()
+        let window = makeWindow(contentView: contentView)
+        defer { window.close() }
+        controller.attach(to: window)
+        await drainMainQueue()
+
+        let initialFrame = window.frame
+        contentView.measuredSize.height += 100
+        viewModel.selectedTab = .editor
+        defaults.set("none", forKey: AppSettings.Keys.windowAnimation)
+        NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: defaults)
+        await drainMainQueue()
+
+        XCTAssertEqual(window.frame, initialFrame)
+        XCTAssertEqual(window.animationBehavior, .none)
+    }
+
+    private func makeController(viewModel: SettingsViewModel, animation: String = "fade") throws -> SettingsToolbarController {
+        let defaults = try XCTUnwrap(TestUserDefaults(suiteName: nil))
+        defaults.set(animation, forKey: AppSettings.Keys.windowAnimation)
+        return SettingsToolbarController(viewModel: viewModel, defaults: defaults)
     }
 
     private func makeWindow(contentView: LayoutObservingView) -> SizeRecordingWindow {

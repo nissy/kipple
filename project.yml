@@ -1,4 +1,10 @@
 name: Kipple
+
+include:
+  - path: Config/Sparkle.yml
+    relativePaths: false
+    enable: ${KIPPLE_USE_SPARKLE}
+
 options:
   bundleIdPrefix: com.nissy
   deploymentTarget:
@@ -18,8 +24,8 @@ configs:
 settings:
   base:
     DEVELOPMENT_TEAM: R7LKF73J2W
-    MARKETING_VERSION: 2.2.8
-    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: 2.2.9
+    CURRENT_PROJECT_VERSION: 2
     PRODUCT_NAME: Kipple
     APP_PRODUCT_NAME: Kipple
     APP_PRODUCT_BUNDLE_IDENTIFIER: com.nissy.Kipple
@@ -30,6 +36,7 @@ settings:
     ENABLE_HARDENED_RUNTIME: YES
     CODE_SIGN_STYLE: Automatic
     COMBINE_HIDPI_IMAGES: YES
+    KIPPLE_SOURCE_ROOT: $(SRCROOT)
   configs:
     Test:
       APP_PRODUCT_NAME: KippleTestHost
@@ -78,7 +85,7 @@ targets:
         PRODUCT_MODULE_NAME: Kipple
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_PRODUCT_BUNDLE_IDENTIFIER)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        CODE_SIGN_ENTITLEMENTS: Kipple/Kipple.entitlements
+        CODE_SIGN_ENTITLEMENTS: $(KIPPLE_SOURCE_ROOT)/Kipple/Kipple.entitlements
         ENABLE_PREVIEWS: YES
       configs:
         Debug: &developmentAppSigning
@@ -120,7 +127,7 @@ targets:
       base:
         PRODUCT_NAME: KippleMCP
         PRODUCT_BUNDLE_IDENTIFIER: com.nissy.KippleMCP
-        CODE_SIGN_ENTITLEMENTS: KippleMCP/KippleMCP.entitlements
+        CODE_SIGN_ENTITLEMENTS: $(KIPPLE_SOURCE_ROOT)/KippleMCP/KippleMCP.entitlements
         SKIP_INSTALL: YES
         GENERATE_INFOPLIST_FILE: YES
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES

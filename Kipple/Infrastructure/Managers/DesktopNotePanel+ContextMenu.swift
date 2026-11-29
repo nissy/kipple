@@ -50,9 +50,8 @@ extension DesktopNotePanel {
         guard initialPointerGesture(at: point) != nil else { return nil }
         let menu = automaticSizeMenu(at: point) ?? NSMenu()
         // Textual and AppKit may select the clicked word while building their contextual menus.
-        addSelectionCopy(to: menu)
-        addCopyNoteItem(to: menu)
-        return (menu, contentView)
+        addSelectionActions(to: menu)
+        return menu.items.isEmpty ? nil : (menu, contentView)
     }
 
     private func editorContextMenu(in textView: NSTextView) -> (menu: NSMenu, view: NSView)? {
@@ -60,10 +59,14 @@ extension DesktopNotePanel {
         for item in menu.items where item.target == nil {
             if let action = item.action, textView.responds(to: action) { item.target = textView }
         }
+        if textView.selectedRanges.contains(where: { $0.rangeValue.length > 0 }) {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            addSearchItem(to: menu, for: textView)
+        }
         return (menu, textView)
     }
 
-    private func addSelectionCopy(to menu: NSMenu) {
+    private func addSelectionActions(to menu: NSMenu) {
         let action = #selector(NSText.copy(_:))
         guard noteContentController.selectionMayExist, let view = firstResponder as? NSView,
               view.window === self, view.responds(to: action) else { return }
@@ -73,12 +76,62 @@ extension DesktopNotePanel {
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         item.target = view
         menu.addItem(item)
+        addSearchItem(to: menu, for: view)
     }
 
-    private func addCopyNoteItem(to menu: NSMenu) {
-        if !menu.items.isEmpty { menu.addItem(.separator()) }
-        let title = AppSettings.shared.localizedString("Copy Entire Note")
-        menu.addItem(withTitle: title, action: #selector(copyNote), keyEquivalent: "").target = self
+    private func addSearchItem(to menu: NSMenu, for view: NSView) {
+        let title = AppSettings.shared.localizedString("Search with Google")
+        let item = menu.addItem(withTitle: title, action: #selector(searchSelectionWithGoogle(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = view
+    }
+
+    @objc private func searchSelectionWithGoogle(_ sender: NSMenuItem) {
+        guard let view = sender.representedObject as? NSView, view.window === self else { return }
+        if let text = selectedText(in: view) {
+            openGoogleSearch(for: text)
+            return
+        }
+
+        // Textual's selection responder only exposes its standard Copy command.
+        let reader = ClipboardReader.shared
+        let stamp = reader.observation
+        Task { [weak self, weak view] in
+            guard let self, let view else { return }
+            let result = await ModernClipboardService.shared.performClipboardComparison(at: stamp) {
+                guard view.window === self, self.firstResponder === view else { return .interrupted }
+                return ComparisonClipboardCopy.captureLocalSelection(reader: reader, stamp: stamp) {
+                    NSApp.sendAction(#selector(NSText.copy(_:)), to: view, from: self)
+                }
+            }
+            if case let .restored(text, _, false) = result { openGoogleSearch(for: text) }
+        }
+    }
+
+    private func selectedText(in view: NSView) -> String? {
+        if let text = view.accessibilitySelectedText(), !text.isEmpty { return text }
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let didWrite: Bool
+        if let textView = view as? NSTextView {
+            didWrite = textView.writeSelection(to: pasteboard, types: [.string])
+        } else {
+            didWrite = (view as? NSServicesMenuRequestor)?.writeSelection?(to: pasteboard, types: [.string]) == true
+        }
+        return didWrite ? pasteboard.string(forType: .string) : nil
+    }
+
+    private func openGoogleSearch(for text: String) {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "www.google.com"
+        components.path = "/search"
+        components.queryItems = [URLQueryItem(name: "q", value: query)]
+        // Search engines interpret an unescaped plus in a query as a space.
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        if let url = components.url { openLink(url) }
     }
 
     private func contextEvent(_ event: NSEvent, at point: NSPoint) -> NSEvent? {
@@ -100,7 +153,7 @@ extension DesktopNotePanel {
     private func sourceLinkMenu(at point: NSPoint) -> NSMenu? {
         guard let url = sourceWebURL(at: point) else { return nil }
         let menu = NSMenu()
-        if editor == nil { addSelectionCopy(to: menu) }
+        if editor == nil { addSelectionActions(to: menu) }
         let title = AppSettings.shared.localizedString("Copy URL")
         let item = menu.addItem(withTitle: title, action: #selector(copySourceURL(_:)), keyEquivalent: "")
         item.target = self

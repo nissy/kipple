@@ -174,7 +174,12 @@ final class DesktopNoteEditorTests: XCTestCase {
 
     func testContextClickKeepsTheEditorSelection() async throws {
         let onSave: (String?, String?, Bool) async throws -> Void = { _, _, _ in }
-        let note = DesktopNotePanel(item: ClipItem(content: "First and second word"), screenFrame: screenFrame, onSave: onSave)
+        let query = "日本語 + & #"
+        var opened: [URL] = []
+        let openLink: (URL) -> Void = { opened.append($0) }
+        let note = DesktopNotePanel(
+            item: ClipItem(content: "\(query) more text"), screenFrame: screenFrame, onSave: onSave, openLink: openLink
+        )
         note.makeKeyAndOrderFront(nil)
         defer { note.close() }
         try desktopNoteEditButton(in: note).performClick(nil)
@@ -183,13 +188,26 @@ final class DesktopNoteEditorTests: XCTestCase {
         let position = NSPoint(x: editor.visibleRect.midX, y: editor.visibleRect.midY)
         let point = editor.convert(position, to: nil)
 
-        for range in [NSRange(location: 0, length: 0), NSRange(location: 0, length: 5)] {
+        for range in [NSRange(location: 0, length: 0), NSRange(location: 0, length: query.utf16.count)] {
             editor.setSelectedRange(range)
             let click = try desktopNoteMouseEvent(.rightMouseDown, at: point, for: note)
             let context = try XCTUnwrap(note.contextMenu(for: click))
             XCTAssertIdentical(context.view, editor)
             XCTAssertTrue(context.menu.items.contains { $0.action == #selector(NSText.paste(_:)) })
             XCTAssertEqual(editor.selectedRange(), range)
+            let search = context.menu.items.firstIndex {
+                $0.title == AppSettings.shared.localizedString("Search with Google")
+            }
+            if range.length == 0 {
+                XCTAssertNil(search)
+            } else {
+                context.menu.performActionForItem(at: try XCTUnwrap(search))
+                let url = try XCTUnwrap(opened.last)
+                XCTAssertEqual(url.path, "/search")
+                XCTAssertTrue(url.absoluteString.contains("%2B"))
+                XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+                               [URLQueryItem(name: "q", value: query)])
+            }
         }
     }
 
