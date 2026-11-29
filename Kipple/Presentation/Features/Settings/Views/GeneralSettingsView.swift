@@ -30,6 +30,11 @@ struct GeneralSettingsView: View {
             VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
                 languageSection
                 startupSection
+                #if canImport(Sparkle)
+                if let updater = AppUpdater.controller?.updater {
+                    UpdateSettingsView(updater: updater)
+                }
+                #endif
                 openKippleSection
                 TextComparisonSettingsView()
                 pasteSection

@@ -30,6 +30,8 @@ APPSTORE_ARCHIVE_PATH = $(PROD_BUILD_DIR)/$(PROJECT_NAME)-AppStore.xcarchive
 APPSTORE_EXPORT_DIR = $(PROD_BUILD_DIR)/AppStoreExport
 APPSTORE_PKG_PATH = $(APPSTORE_EXPORT_DIR)/$(PROJECT_NAME).pkg
 APPSTORE_EXPORT_OPTIONS = $(PROD_BUILD_DIR)/AppStoreExportOptions.plist
+APPSTORE_PROJECT_DIR = $(BUILD_DIR)/appstore
+SPARKLE_BIN ?= $(PROD_BUILD_DIR)/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin
 
 # Environment variables (from .envrc)
 DEVELOPMENT_TEAM ?= R7LKF73J2W
@@ -91,6 +93,7 @@ help: ## Show this help message
 	@echo "$(YELLOW)=== Production Commands ===$(NC)"
 	@echo "  $(GREEN)make build$(NC)         Build production version"
 	@echo "  $(GREEN)make release$(NC)       Full release build (clean, lint, test, archive, package, dmg)"
+	@echo "  $(GREEN)make update-assets$(NC) Prepare the notarized DMG and signed appcast for GitHub Releases"
 	@echo "  $(GREEN)make appstore$(NC)      Clean, lint, test, and export .pkg for Mac App Store"
 	@echo "  $(GREEN)make appstore-upload$(NC) Upload exported pkg to App Store Connect"
 	@echo "  $(GREEN)make notarize$(NC)      Notarize DMG for distribution"
@@ -108,8 +111,8 @@ all: clean generate test build-dev ## Default: clean, generate, test, and build 
 generate: ## Generate Xcode project from project.yml
 	@echo "$(BLUE)Creating Xcode project using XcodeGen…$(NC)"
 	@if command -v xcodegen >/dev/null 2>&1; then \
-		xcodegen generate; \
-		echo "$(GREEN)Project created successfully!$(NC)"; \
+		KIPPLE_USE_SPARKLE=YES xcodegen generate && \
+		echo "$(GREEN)Project created successfully!$(NC)" && \
 		echo "$(GREEN)Use 'make build' or 'make run' to build the project$(NC)"; \
 	else \
 		echo "$(RED)Error: XcodeGen not found$(NC)"; \
@@ -233,9 +236,19 @@ test: generate ## Run all tests
 		$(TEST_XCTEST_FLAGS)
 	python3 Scripts/test_mcp_stdio.py "$(TEST_DERIVED_DATA_DIR)/Build/Products/$(CONFIGURATION_TEST)/KippleTestHost.app/Contents/Helpers/KippleMCP"
 
-.PHONY: test-release check-release-macos-version test-mcp-release
-test-release: check-release-macos-version ## Verify the release bundle and MCP helper
+.PHONY: test-release check-release-updater check-release-macos-version test-mcp-release
+test-release: check-release-macos-version check-release-updater ## Verify the release bundle and MCP helper
 	$(MAKE) test-mcp-release MCP_HELPER="$(RELEASE_APP)/Contents/Helpers/KippleMCP"
+
+check-release-updater: ## Verify the embedded Sparkle installer and release settings
+	@set -eu; \
+	contents="$(RELEASE_APP)/Contents"; \
+	test -d "$$contents/Frameworks/Sparkle.framework/Versions/Current/XPCServices/Installer.xpc"; \
+	test -f "$$contents/Resources/Sparkle-ThirdPartyNotices.txt"; \
+	test "$$(plutil -extract SUEnableInstallerLauncherService raw -o - "$$contents/Info.plist")" = true; \
+	test "$$(plutil -extract SURequireSignedFeed raw -o - "$$contents/Info.plist")" = true; \
+	test "$$(plutil -extract SUVerifyUpdateBeforeExtraction raw -o - "$$contents/Info.plist")" = true; \
+	codesign --verify --deep --strict "$(RELEASE_APP)"
 
 check-release-macos-version: ## Verify the macOS 26.0 deployment target in the release bundle
 	@set -eu; \
@@ -326,6 +339,7 @@ archive: generate ## Create xcarchive with Developer ID signing
 		-configuration $(CONFIGURATION_RELEASE) \
 		-archivePath $(ARCHIVE_PATH) \
 		-destination $(DESTINATION) \
+		-derivedDataPath $(PROD_BUILD_DIR)/DerivedData \
 		-allowProvisioningUpdates \
 		-xcconfig Config/Version.xcconfig \
 		DEVELOPMENT_TEAM=$(DEVELOPMENT_TEAM) \
@@ -482,21 +496,28 @@ release: clean lint test dmg ## Full release build (clean, lint, test, archive, 
 	@echo "  2. Run 'make notarize' to submit DMG for notarization"
 	@echo "  3. Run 'make notarize-status' to check notarization progress"
 	@echo "  4. Run 'make notarize-staple' once notarization is approved"
+	@echo "  5. Run 'make update-assets' to prepare the signed update feed"
+
+.PHONY: update-assets
+update-assets: ## Prepare the notarized DMG and signed appcast for GitHub Releases
+	@bash Scripts/prepare_update_assets.sh "$(DMG_PATH)" "$(SPARKLE_BIN)" "$(PROD_BUILD_DIR)/github"
 
 #===============================================================================
 # MAC APP STORE TARGETS
 #===============================================================================
 
-appstore-archive: generate ## Create xcarchive for Mac App Store submission
+appstore-archive: ## Create xcarchive for Mac App Store submission
 	@echo "$(BLUE)Creating Mac App Store archive…$(NC)"
-	@mkdir -p $(PROD_BUILD_DIR)
-	xcodebuild -project $(XCODE_PROJECT) \
+	@mkdir -p "$(PROD_BUILD_DIR)" "$(APPSTORE_PROJECT_DIR)"
+	KIPPLE_USE_SPARKLE=NO xcodegen generate --project "$(APPSTORE_PROJECT_DIR)"
+	xcodebuild -project "$(APPSTORE_PROJECT_DIR)/$(XCODE_PROJECT)" \
 		-scheme $(SCHEME) \
 		-configuration $(CONFIGURATION_RELEASE) \
 		-archivePath $(APPSTORE_ARCHIVE_PATH) \
 		-destination $(DESTINATION) \
 		-allowProvisioningUpdates \
 		-xcconfig Config/Version.xcconfig \
+		KIPPLE_SOURCE_ROOT="$(CURDIR)" \
 		DEVELOPMENT_TEAM=$(DEVELOPMENT_TEAM) \
 		APP_PRODUCT_BUNDLE_IDENTIFIER="$(PRODUCT_BUNDLE_IDENTIFIER)" \
 		TEST_PRODUCT_BUNDLE_IDENTIFIER="$(TEST_BUNDLE_IDENTIFIER)" \
@@ -623,8 +644,8 @@ status: ## Show project status
 
 show-version: ## Show version from xcconfig files
 	@echo "$(BLUE)Version from xcconfig:$(NC)"
-	@echo "Marketing Version: $$(awk -F'=' '/^MARKETING_VERSION/ {gsub(/[[:space:]]*/, \"\", $$2); print $$2}' Config/Version.xcconfig)"
-	@echo "Build Number: $$(awk -F'=' '/^CURRENT_PROJECT_VERSION/ {gsub(/[[:space:]]*/, \"\", $$2); print $$2}' Config/Version.xcconfig)"
+	@awk -F= '/^MARKETING_VERSION / {gsub(/[[:space:]]/, "", $$2); print "Marketing Version: " $$2} \
+		/^CURRENT_PROJECT_VERSION / {gsub(/[[:space:]]/, "", $$2); print "Build Number: " $$2}' Config/Version.xcconfig
 
 bump-version: ## Update version (usage: make bump-version VERSION=2.0.6)
 	@if [ -n "$(NEW_VERSION)" ]; then \

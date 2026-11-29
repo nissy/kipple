@@ -149,6 +149,8 @@ Kipple does not send your clipboard history to external services.
 3. Launch Kipple from Applications or Spotlight.
 4. Configure hotkeys and settings as needed.
 
+In the DMG edition, check for updates under **Settings → General → Software Update**. Update checks are manual by default, with an option to check periodically. Kipple connects to GitHub Releases to check for updates and asks before installing them.
+
 ## Requirements
 
 - Mac with Apple silicon (M1 or later)
@@ -159,6 +161,14 @@ Kipple does not send your clipboard history to external services.
 `make run` builds and launches the development app, signing it with a **Developer ID Application** certificate. Install Xcode 27 or later (macOS 27 SDK), XcodeGen, and the signing certificate with its private key first. To use another certificate, specify `make run DEV_CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM=YOUR_TEAM_ID`.
 
 Keep the signing identity consistent between builds. Unsigned or ad-hoc builds can appear as Not Granted even when Kipple is enabled in System Settings. Changing the signing identity may require granting permissions again and restarting Kipple.
+
+### Publishing DMG updates
+
+1. Run `make bump-version VERSION=<version>` to advance both the version and build number. Sparkle uses the build number to detect newer releases.
+2. Build and notarize the DMG, then run `make notarize-staple` followed by `make update-assets`.
+3. Attach `Kipple.dmg` and `appcast.xml` from `build/release/github/v<version>/` to a GitHub Releases draft for that tag. Publish it as the latest stable release.
+
+Signing uses the Sparkle account `com.nissy.Kipple` in the login keychain. Transfer the same private key securely if signing on a different Mac. Install the first Sparkle-enabled release from the DMG.
 
 ## License
 

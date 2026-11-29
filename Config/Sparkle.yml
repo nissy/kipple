@@ -1,0 +1,17 @@
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
+
+targets:
+  Kipple:
+    sources:
+      - path: Config/Sparkle-ThirdPartyNotices.txt
+        buildPhase: resources
+    dependencies:
+      - package: Sparkle
+    settings:
+      configs:
+        Release:
+          INFOPLIST_FILE: Config/KippleUpdates.plist
+          CODE_SIGN_ENTITLEMENTS: Kipple/KippleDeveloperID.entitlements

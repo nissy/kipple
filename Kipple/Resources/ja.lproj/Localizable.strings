@@ -195,6 +195,9 @@
 "AboutWindowTitle" = "Kipple について";
 "SettingsTitleFormat" = "%1$@ %2$@";
 "Settings…" = "設定…";
+"Software Update" = "ソフトウェアアップデート";
+"Automatically check for updates" = "アップデートを自動で確認";
+"Check for Updates…" = "アップデートを確認…";
 "Shortcut is ready to use. Hold the selected modifiers and key to capture text." = "グローバルホットキーの準備ができました。どこでも選択した修飾キーとキーを押し続けてテキストを取得します。";
 "Show in filter" = "フィルタに表示";
 "Fallback font" = "フォールバックフォント";

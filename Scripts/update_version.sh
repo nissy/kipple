@@ -65,26 +65,12 @@ if [ "$1" == "--build-only" ]; then
     NEW_VERSION=$CURRENT_VERSION
     NEW_BUILD=$((CURRENT_BUILD + 1))
     echo -e "${YELLOW}Incrementing build number to ${NEW_BUILD}${NC}"
-elif [ $# -eq 1 ]; then
-    # Update version, increment build
+elif [ $# -le 2 ]; then
     NEW_VERSION=$1
     validate_version "$NEW_VERSION"
-    
-    if [ "$NEW_VERSION" == "$CURRENT_VERSION" ]; then
-        NEW_BUILD=$((CURRENT_BUILD + 1))
-        echo -e "${YELLOW}Same version, incrementing build number to ${NEW_BUILD}${NC}"
-    else
-        NEW_BUILD=1
-        echo -e "${YELLOW}New version, resetting build number to 1${NC}"
-    fi
-elif [ $# -eq 2 ]; then
-    # Update both version and build
-    NEW_VERSION=$1
-    NEW_BUILD=$2
-    validate_version "$NEW_VERSION"
-    
-    if ! [[ "$NEW_BUILD" =~ ^[0-9]+$ ]]; then
-        echo -e "${RED}Error: Build number must be a positive integer${NC}"
+    NEW_BUILD=${2:-$((CURRENT_BUILD + 1))}
+    if ! [[ "$NEW_BUILD" =~ ^[1-9][0-9]*$ ]] || [ "$NEW_BUILD" -le "$CURRENT_BUILD" ]; then
+        echo -e "${RED}Error: Build number must be greater than ${CURRENT_BUILD}${NC}"
         exit 1
     fi
 else

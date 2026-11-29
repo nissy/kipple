@@ -195,6 +195,9 @@
 "AboutWindowTitle" = "About Kipple";
 "SettingsTitleFormat" = "%1$@ %2$@";
 "Settings…" = "Settings…";
+"Software Update" = "Software Update";
+"Automatically check for updates" = "Automatically check for updates";
+"Check for Updates…" = "Check for Updates…";
 "Shortcut is ready to use. Hold the selected modifiers and key to capture text." = "Global shortcut ready. Hold the selected modifiers and key to capture text anywhere.";
 "Show in filter" = "Show in filter";
 "Fallback font" = "Fallback font";
