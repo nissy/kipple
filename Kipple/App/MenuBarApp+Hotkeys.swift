@@ -7,8 +7,21 @@ extension MenuBarApp {
     func setupTextComparisonHotkey() {
         let comparison = TextComparisonWindow.shared
         comparison.openPermissions = { [weak self] in self?.windowManager.openSettings(tab: .permission) }
-        let hotkey = TextComparisonHotkey.shared
+        let hotkey = ClipboardActionHotkey.comparison
         hotkey.onTrigger = { comparison.compareCurrentSelection() }
+        hotkey.register()
+    }
+
+    func setupDesktopNoteHotkey() {
+        let hotkey = ClipboardActionHotkey.desktopNote
+        hotkey.onTrigger = { [weak self] in
+            guard AXIsProcessTrusted() else {
+                self?.windowManager.openSettings(tab: .permission)
+                return
+            }
+            guard let app = NSWorkspace.shared.frontmostApplication else { return }
+            Task { await DesktopNoteWindowCoordinator.shared.postCopiedSelection(in: app) }
+        }
         hotkey.register()
     }
 

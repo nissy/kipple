@@ -198,6 +198,12 @@ final class ModernClipboardServiceAdapter: ObservableObject, ClipboardServicePro
         await modernService.protectHistoryForDesktopNote(itemID)
     }
 
+    func protectDesktopNoteFromCopy(
+        _ copy: @escaping ModernClipboardService.DesktopNoteCopy
+    ) async -> (item: ClipItem, newlyProtected: Bool)? {
+        await modernService.protectDesktopNoteFromCopy(copy)
+    }
+
     var repeatedCopyDesktopNoteRequests: AnyPublisher<UUID, Never> {
         NotificationCenter.default.publisher(for: .desktopNoteRequestedByRepeatedCopy, object: modernService)
             .compactMap { $0.userInfo?["itemID"] as? UUID }

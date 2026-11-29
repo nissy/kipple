@@ -48,6 +48,9 @@
 "Automatic display" = "Automatic";
 "Selected display (disconnected)" = "Selected display (disconnected)";
 "Create a note on repeated copy" = "Create a note on repeated copy";
+"Post a desktop note" = "Post a desktop note";
+"Copy the selected text to the clipboard and post it as a desktop note." = "Copy the selected text to the clipboard and post it as a desktop note.";
+"The desktop note shortcut is unavailable. Choose a different shortcut." = "The desktop note shortcut is unavailable. Choose a different shortcut.";
 "Copy the same text three times within five seconds in another app." = "Copy the same text three times within five seconds in another app.";
 "Plain Text" = "Plain Text";
 "Markdown" = "Markdown";

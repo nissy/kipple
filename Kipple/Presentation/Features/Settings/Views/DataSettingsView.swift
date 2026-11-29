@@ -294,7 +294,7 @@ private struct ScreenTextCaptureSettingsView: View {
             return
         }
 
-        let success = !TextComparisonHotkey.shared.uses(keyCode: keyCode, modifiers: modifiers)
+        let success = !ClipboardActionHotkey.reserves(keyCode: keyCode, modifiers: modifiers)
             && manager.applyHotKey(keyCode: keyCode, modifiers: modifiers)
 
         if success {

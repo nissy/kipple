@@ -101,6 +101,7 @@ struct PermissionsSettingsView: View {
             includeTopDivider: true
         ) {
             featureRow("Paste on selection, plain text paste, and queue paste")
+            featureRow("Copy the selected text to the clipboard and post it as a desktop note.")
 
             SettingsRow(label: "Permission") {
                 HStack(spacing: 10) {

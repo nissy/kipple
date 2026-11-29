@@ -106,6 +106,7 @@ final class MenuBarApp: NSObject, ObservableObject {
             self.setupTextCaptureHotkey()
             self.setupPlainTextPasteHotkey()
             self.setupTextComparisonHotkey()
+            self.setupDesktopNoteHotkey()
             let desktopNotes = DesktopNoteWindowCoordinator.shared
             self.startServices()
             Task { await desktopNotes.restoreNotes() }

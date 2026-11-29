@@ -6,6 +6,27 @@ import XCTest
 
 @MainActor
 final class DesktopNoteHotkeyTests: XCTestCase {
+    func testDesktopNoteShortcutUsesItsOwnPreferencesAndCanBeCleared() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let hotkey = ClipboardActionHotkey(action: .desktopNote, defaults: defaults)
+        let keyCode = UInt16(kVK_ANSI_N)
+        let modifiers: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
+        XCTAssertEqual(hotkey.shortcut, .disabled)
+
+        XCTAssertNil(hotkey.apply(keyCode: keyCode, modifiers: modifiers))
+        let saved = ClipboardActionHotkey.Shortcut(keyCode: keyCode, modifiers: modifiers)
+        XCTAssertEqual(ClipboardActionHotkey(action: .desktopNote, defaults: defaults).shortcut, saved)
+        XCTAssertEqual(ClipboardActionHotkey(action: .textComparison, defaults: defaults).shortcut, .disabled)
+        XCTAssertEqual(hotkey.apply(keyCode: UInt16(kVK_ANSI_C), modifiers: .command), .unavailable)
+        XCTAssertEqual(hotkey.apply(keyCode: keyCode, modifiers: .shift), .modifierRequired)
+        XCTAssertEqual(hotkey.shortcut, saved)
+
+        XCTAssertNil(hotkey.apply(keyCode: 0, modifiers: []))
+        XCTAssertEqual(ClipboardActionHotkey(action: .desktopNote, defaults: defaults).shortcut, .disabled)
+    }
+
     func testDesktopNoteUsesLiveEditorHotkeySettings() async throws {
         let settings = AppSettings.shared
         let saveKey = settings.editorCopyHotkeyKeyCode

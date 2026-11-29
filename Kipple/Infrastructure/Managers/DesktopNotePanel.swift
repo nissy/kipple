@@ -266,6 +266,7 @@ final class DesktopNotePanel: NSPanel {
     }
 
     func showTemporarilyInFront() {
+        foregroundTask?.cancel()
         level = .floating
         orderFrontRegardless()
         let deadline = ContinuousClock.now + .seconds(2)

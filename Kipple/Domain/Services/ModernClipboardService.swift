@@ -43,6 +43,27 @@ actor ModernClipboardService: ModernClipboardServiceProtocol {
         let lastQueueHeadChange: QueueHeadChange?
     }
 
+    typealias DesktopNoteCopy = @MainActor @Sendable (
+        ClipboardReader, ClipboardReader.Stamp
+    ) async -> ClipboardReader.Snapshot?
+
+    private enum ClipboardCheckResult {
+        case retry
+        case checked
+        case desktopNote(item: ClipItem, newlyProtected: Bool)
+
+        var succeeded: Bool {
+            if case .retry = self { return false }
+            return true
+        }
+    }
+
+    private struct ClipboardCaptureTiming {
+        let copiedAt = ContinuousClock.now
+        let detectedAt = PerformanceTrace.nowMicros()
+        let fetchStartedAt = PerformanceTrace.nowMicros()
+    }
+
     // MARK: - Properties
 
     private var history: [ClipItem] = []
@@ -594,6 +615,16 @@ actor ModernClipboardService: ModernClipboardServiceProtocol {
         return item
     }
 
+    func protectDesktopNoteFromCopy(_ copy: @escaping DesktopNoteCopy) async -> (item: ClipItem, newlyProtected: Bool)? {
+        await mutationGate.acquire()
+        defer { mutationGate.release() }
+        guard !Task.isCancelled else { return nil }
+        if isMonitoringFlag { await checkClipboardWhileLocked() }
+        let result = await checkClipboardWhileLocked(copyForDesktopNote: copy)
+        guard case let .desktopNote(item, newlyProtected) = result else { return nil }
+        return (item, newlyProtected)
+    }
+
     func desktopNoteItemsToRestore(_ ids: Set<UUID>) async -> [ClipItem]? {
         await mutationGate.acquire()
         defer { mutationGate.release() }
@@ -757,56 +788,83 @@ actor ModernClipboardService: ModernClipboardServiceProtocol {
     }
 
     @discardableResult
-    private func checkClipboardWhileLocked(forceCapture: Bool = false) async -> Bool {
-        guard isRepositoryReady else { return false }
-        let observation = await MainActor.run { (clipboardReader ?? .shared).observation }
-        let changeCount = observation.changeCount
-        let isNewWrite = changeCount != lastChangeCount
-
-        guard forceCapture || isNewWrite
-                || observation.accessRevision != lastClipboardAccessRevision else { return true }
-
-        if await shouldSkipChange(for: changeCount) { return true }
-
-        let copiedAt = ContinuousClock.now
-        let detectedAt = PerformanceTrace.nowMicros()
-
-        // Get clipboard content
-        let fetchStartedAt = PerformanceTrace.nowMicros()
+    private func checkClipboardWhileLocked(
+        forceCapture: Bool = false, copyForDesktopNote: DesktopNoteCopy? = nil
+    ) async -> ClipboardCheckResult {
+        guard isRepositoryReady else { return .retry }
         let reader = await MainActor.run { clipboardReader ?? .shared }
-        let captured = await reader.readForHistory(changeCount: changeCount)
-        // A copy arriving between the change-count check and capture must be retried as a whole.
-        guard let captured, captured.stamp.changeCount == changeCount else { return false }
-        lastChangeCount = changeCount
+        let observation = await reader.observation
+        let isNewWrite = copyForDesktopNote != nil || observation.changeCount != lastChangeCount
+        guard forceCapture || isNewWrite || observation.accessRevision != lastClipboardAccessRevision
+        else { return .checked }
+        if copyForDesktopNote == nil, await shouldSkipChange(for: observation.changeCount) { return .checked }
+
+        let timing = ClipboardCaptureTiming()
+        let captured = if let copyForDesktopNote {
+            await copyForDesktopNote(reader, observation)
+        } else {
+            await reader.readForHistory(changeCount: observation.changeCount)
+        }
+        // Desktop notes verify one revision per copy and may send a second copy to confirm the first.
+        let revisions = copyForDesktopNote == nil ? 0...0 : 1...2
+        guard let captured, revisions.contains(captured.stamp.changeCount - observation.changeCount) else { return .retry }
+        return await recordClipboardCapture(
+            captured, reader: reader, timing: timing, isNewWrite: isNewWrite, forDesktopNote: copyForDesktopNote != nil
+        )
+    }
+
+    private func recordClipboardCapture(
+        _ captured: ClipboardReader.Snapshot,
+        reader: ClipboardReader,
+        timing: ClipboardCaptureTiming,
+        isNewWrite: Bool,
+        forDesktopNote: Bool
+    ) async -> ClipboardCheckResult {
+        if forDesktopNote {
+            guard !Task.isCancelled, await reader.observation == captured.stamp else { return .retry }
+            // The shortcut has already met its trigger condition.
+            repeatedCopySequence = nil
+            await state.setInternalCopy(false)
+            await state.setExpectedChangeCount(nil)
+            await state.setFromEditor(false)
+        }
+        lastChangeCount = captured.stamp.changeCount
         lastClipboardAccessRevision = captured.stamp.accessRevision
         guard !captured.shouldExcludeFromHistory,
-              let item = await fetchClipboardItem(captured, reportsLimit: isNewWrite) else {
+              var item = await fetchClipboardItem(captured, reportsLimit: isNewWrite) else {
             if isNewWrite { repeatedCopySequence = nil }
-            return true
+            return .checked
         }
+        if forDesktopNote, await reader.observation != captured.stamp { return .retry }
         PerformanceTrace.event(
             "pasteboard_change_detected",
-            atMicros: detectedAt,
+            atMicros: timing.detectedAt,
             content: item.content,
-            details: ["changeCount": "\(changeCount)"]
+            details: ["changeCount": "\(captured.stamp.changeCount)"]
         )
         PerformanceTrace.event(
             "clipboard_item_fetched",
             content: item.content,
-            details: ["fetchStartedAt": "\(fetchStartedAt)"]
+            details: ["fetchStartedAt": "\(timing.fetchStartedAt)"]
         )
 
-        // Always add to history - addToHistory handles duplicates by moving them to top
+        var newlyProtected = false
+        if forDesktopNote {
+            if let index = indexOfExistingContent(item.content) { item.id = history[index].id }
+            newlyProtected = desktopNoteItemIDs.insert(item.id).inserted
+        }
         let itemID = addToHistory(item)
-        if isNewWrite {
-            await trackRepeatedCopy(of: item, itemID: itemID, at: copiedAt)
+        let note = forDesktopNote ? history.first : nil
+        if isNewWrite, !forDesktopNote {
+            await trackRepeatedCopy(of: item, itemID: itemID, at: timing.copiedAt)
         }
         lastEventTime = Date()
         currentInterval = minInterval
 
         // Reset flags
         await state.setFromEditor(false)
-        return true
+        if let note { return .desktopNote(item: note, newlyProtected: newlyProtected) }
+        return .checked
     }
 
     private func trackRepeatedCopy(of item: ClipItem, itemID: UUID, at copiedAt: ContinuousClock.Instant) async {
@@ -1127,7 +1185,7 @@ extension ModernClipboardService {
         defer { mutationGate.release() }
         let reader = await MainActor.run { clipboardReader ?? .shared }
         guard !Task.isCancelled, await reader.observation == stamp else { return .interrupted }
-        if isMonitoringFlag, !(await checkClipboardWhileLocked()) {
+        if isMonitoringFlag, !(await checkClipboardWhileLocked()).succeeded {
             return await reader.observation == stamp ? .clipboardUnavailable : .interrupted
         }
         await clipboardComparisonGate.acquire()
@@ -1156,9 +1214,9 @@ extension ModernClipboardService {
         let expectedChangeCount = await Self.currentPasteboardChangeCount()
         if isMonitoringFlag {
             // Startup normally ignores the pre-existing clipboard; save it before the first plain-text paste.
-            guard await checkClipboardWhileLocked(
+            guard (await checkClipboardWhileLocked(
                 forceCapture: initialClipboardChangeCount == expectedChangeCount
-            ) else { return false }
+            )).succeeded else { return false }
         }
         let captured = await MainActor.run { (clipboardReader ?? .shared).read() }
         let currentQueuedItem = queuedItem.map { queued in history.first { $0.id == queued.id } ?? queued }

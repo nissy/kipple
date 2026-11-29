@@ -212,7 +212,7 @@ struct GeneralSettingsView: View {
     }
 
     private func updateHotkey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) {
-        openHotkeyConflict = TextComparisonHotkey.shared.uses(keyCode: keyCode, modifiers: modifiers)
+        openHotkeyConflict = ClipboardActionHotkey.reserves(keyCode: keyCode, modifiers: modifiers)
         guard !openHotkeyConflict else {
             tempKeyCode = UInt16(hotkeyKeyCode)
             tempModifierFlags = NSEvent.ModifierFlags(rawValue: UInt(hotkeyModifierFlags))
