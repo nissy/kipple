@@ -278,9 +278,7 @@ final class DesktopNotePointerTests: XCTestCase {
         for x in [row.minX - 5, row.midX, row.maxX + 5] {
             let point = NSPoint(x: x, y: row.midY)
             let click = try desktopNoteMouseEvent(.rightMouseDown, at: point, for: note)
-            let context = try XCTUnwrap(note.contextMenu(for: click), "x: \(x)")
-            let copyTitle = AppSettings.shared.localizedString("Copy Entire Note")
-            XCTAssertEqual(context.menu.items.map(\.title), [copyTitle])
+            XCTAssertNil(note.contextMenu(for: click), "x: \(x)")
             XCTAssertIdentical(note.firstResponder, responder)
             XCTAssertFalse(note.noteContentController.selectionMayExist)
             XCTAssertNil(note.automaticSizeMenu(at: point))
@@ -292,13 +290,8 @@ final class DesktopNotePointerTests: XCTestCase {
         XCTAssertEqual(menu.items.first?.title, AppSettings.shared.localizedString("Fit Note to Content"))
     }
 
-    func testAutomaticNoteBlankSpaceOffersCopyWithoutTakingFocus() async throws {
-        let content = "Copy the entire note"
-        var copies: [String] = []
-        let copyItem: (ClipItem, @escaping () -> Void) -> Void = { item, _ in
-            copies.append(item.content)
-        }
-        let note = DesktopNotePanel(item: ClipItem(content: content), screenFrame: screenFrame, copyItem: copyItem)
+    func testAutomaticNoteBlankSpaceHasNoContextMenuWithoutTakingFocus() async throws {
+        let note = DesktopNotePanel(item: ClipItem(content: "Note body"), screenFrame: screenFrame)
         note.restorePlacement(.init(frame: NSRect(x: 50, y: 80, width: 300, height: 160),
                                     color: .none, usesManualSize: false), in: screenFrame)
         note.orderFrontRegardless()
@@ -306,18 +299,13 @@ final class DesktopNotePointerTests: XCTestCase {
         note.contentView?.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(50))
         let point = NSPoint(x: 210, y: 60)
-        let title = AppSettings.shared.localizedString("Copy Entire Note")
-
         for (type, modifiers): (NSEvent.EventType, NSEvent.ModifierFlags) in [
             (.rightMouseDown, []), (.leftMouseDown, .control)
         ] {
             let click = try desktopNoteMouseEvent(type, at: point, for: note, modifiers: modifiers)
-            let menu = try XCTUnwrap(note.contextMenu(for: click)?.menu)
-            XCTAssertEqual(menu.items.map(\.title), [title])
-            menu.performActionForItem(at: 0)
+            XCTAssertNil(note.contextMenu(for: click))
         }
 
-        XCTAssertEqual(copies, [content, content])
         XCTAssertFalse(note.isKeyWindow)
     }
 
@@ -328,7 +316,12 @@ final class DesktopNotePointerTests: XCTestCase {
     }
 
     private func verifyContextClickPreservesSelection(in mode: AppSettings.DesktopNoteDisplayMode) async throws {
-        let note = DesktopNotePanel(item: ClipItem(content: "Select this text"), screenFrame: screenFrame, displayMode: mode)
+        let content = "Select this text"
+        var opened: [URL] = []
+        let openLink: (URL) -> Void = { opened.append($0) }
+        let note = DesktopNotePanel(
+            item: ClipItem(content: content), screenFrame: screenFrame, displayMode: mode, openLink: openLink
+        )
         simulateDesktopNoteLiveResize(note, to: NSSize(width: 280, height: 160))
         note.makeKeyAndOrderFront(nil)
         defer { note.close() }
@@ -341,6 +334,8 @@ final class DesktopNotePointerTests: XCTestCase {
         try sendDesktopNoteMouseGesture(to: note, at: start, draggingTo: end)
         let responder = try XCTUnwrap(note.firstResponder)
         let outsideSelection = NSPoint(x: row.maxX - 2, y: row.midY)
+        let clipboard = NSPasteboard.general
+        let original = try XCTUnwrap(PasteboardSnapshot(pasteboard: clipboard, changeCount: clipboard.changeCount))
         for (type, modifiers): (NSEvent.EventType, NSEvent.ModifierFlags) in [
             (.rightMouseDown, []), (.leftMouseDown, .control)
         ] {
@@ -349,6 +344,23 @@ final class DesktopNotePointerTests: XCTestCase {
             let copy = try XCTUnwrap(menu.items.first { $0.action == #selector(NSText.copy(_:)) })
             XCTAssertIdentical(copy.target, responder)
             XCTAssertIdentical(note.firstResponder, responder)
+
+            let searchTitle = AppSettings.shared.localizedString("Search with Google")
+            XCTAssertEqual(menu.items.map(\.title), [AppSettings.shared.localizedString("Copy"), searchTitle])
+            let search = try XCTUnwrap(menu.items.firstIndex { $0.title == searchTitle })
+            let previousCount = opened.count
+            menu.performActionForItem(at: search)
+            for _ in 0..<50 where opened.count == previousCount { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(opened.count, previousCount + 1, "\(mode)")
+            let url = try XCTUnwrap(opened.last)
+            let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first)
+            let selectedText = try XCTUnwrap(query.value)
+            XCTAssertEqual(url.host, "www.google.com")
+            XCTAssertEqual(query.name, "q")
+            XCTAssertFalse(selectedText.isEmpty)
+            XCTAssertTrue(content.hasPrefix(selectedText))
+            XCTAssertNotEqual(selectedText, content)
+            XCTAssertEqual(PasteboardSnapshot(pasteboard: clipboard, changeCount: clipboard.changeCount)?.items, original.items)
         }
     }
 
