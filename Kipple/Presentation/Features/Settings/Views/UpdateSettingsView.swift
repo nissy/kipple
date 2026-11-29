@@ -9,6 +9,9 @@ struct UpdateSettingsView: View {
 
     var body: some View {
         SettingsGroup("Software Update") {
+            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                SettingsRow(label: "Current version", value: version)
+            }
             SettingsRow(label: "Automatically check for updates", isOn: Binding(
                 get: { automaticallyChecksForUpdates },
                 set: { updater.automaticallyChecksForUpdates = $0 }

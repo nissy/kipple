@@ -19,12 +19,17 @@ final class SettingsHostingController<Content: View>: NSHostingController<Conten
 @MainActor
 final class SettingsToolbarController: NSObject, NSToolbarDelegate {
     private let viewModel: SettingsViewModel
+    private let defaults: UserDefaults
     private weak var window: NSWindow?
     private var cancellables = Set<AnyCancellable>()
     private let appSettings = AppSettings.shared
     private var localizationCancellable: AnyCancellable?
     private var isWindowSizeUpdateScheduled = false
     private let minimumContentSize = NSSize(width: 430, height: 300)
+    private let fixedContentSize = NSSize(width: 480, height: 600)
+    private var usesFixedSize: Bool {
+        (defaults.string(forKey: AppSettings.Keys.windowAnimation) ?? "none") == "none"
+    }
     private lazy var toolbar: NSToolbar = {
         let toolbar = NSToolbar(identifier: Self.toolbarIdentifier)
         toolbar.delegate = self
@@ -36,10 +41,15 @@ final class SettingsToolbarController: NSObject, NSToolbarDelegate {
 
     private static let toolbarIdentifier = NSToolbar.Identifier("com.kipple.settings.toolbar")
 
-    init(viewModel: SettingsViewModel) {
+    init(viewModel: SettingsViewModel, defaults: UserDefaults = .standard) {
         self.viewModel = viewModel
+        self.defaults = defaults
         super.init()
         bindToViewModel()
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateWindowSizingMode() }
+            .store(in: &cancellables)
         localizationCancellable = appSettings.objectWillChange
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -55,6 +65,16 @@ final class SettingsToolbarController: NSObject, NSToolbarDelegate {
         toolbar.isVisible = false
         toolbar.selectedItemIdentifier = viewModel.selectedTab.toolbarIdentifier
         window.contentMinSize = minimumContentSize
+        updateWindowSizingMode()
+        if usesFixedSize {
+            let availableSize = (window.screen ?? NSScreen.main).map {
+                window.contentRect(forFrameRect: $0.visibleFrame).size
+            } ?? fixedContentSize
+            window.setContentSize(NSSize(
+                width: min(fixedContentSize.width, availableSize.width),
+                height: min(fixedContentSize.height, availableSize.height)
+            ))
+        }
         refreshLocalization()
         scheduleWindowSizeUpdate()
     }
@@ -143,7 +163,7 @@ final class SettingsToolbarController: NSObject, NSToolbarDelegate {
     }
 
     private func scheduleWindowSizeUpdate() {
-        guard !isWindowSizeUpdateScheduled else { return }
+        guard !usesFixedSize, !isWindowSizeUpdateScheduled else { return }
         isWindowSizeUpdateScheduled = true
         // Published changes can arrive during layout, before the new value is stored.
         // Measure once on the next main-queue turn, after the current update completes.
@@ -155,7 +175,7 @@ final class SettingsToolbarController: NSObject, NSToolbarDelegate {
     }
 
     private func updateWindowSize() {
-        guard let window = window else { return }
+        guard !usesFixedSize, let window else { return }
         guard let contentView = window.contentView else { return }
 
         contentView.layoutSubtreeIfNeeded()
@@ -168,6 +188,16 @@ final class SettingsToolbarController: NSObject, NSToolbarDelegate {
                 abs(currentSize.height - targetSize.height) > 0.5 else { return }
 
         window.setContentSize(targetSize)
+    }
+
+    private func updateWindowSizingMode() {
+        let behavior: NSWindow.AnimationBehavior = usesFixedSize ? .none : .default
+        guard let window, window.animationBehavior != behavior else { return }
+        window.animationBehavior = behavior
+        if let controller = window.contentViewController as? SettingsHostingController<SettingsView> {
+            controller.sizingOptions = usesFixedSize ? [] : .standardBounds
+        }
+        scheduleWindowSizeUpdate()
     }
 
     private func updateWindowTitle() {
