@@ -41,6 +41,7 @@ final class DesktopNoteRepeatedCopyTests: XCTestCase {
         let window = try XCTUnwrap(fixture.noteWindow(for: original.id))
         defer { window.close() }
         XCTAssertTrue(selected.screen.visibleFrame.contains(window.frame))
+        XCTAssertEqual(window.level, .floating)
 
         for _ in 0..<3 { _ = await fixture.copy(text) }
         for _ in 0..<50 where fixture.requests.count < 2 {

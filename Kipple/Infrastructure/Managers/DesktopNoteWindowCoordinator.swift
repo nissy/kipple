@@ -168,8 +168,12 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
             savePlacements()
         }
         placements[id] = note.placement
-        if placement == nil { savePlacements() }
-        note.orderFrontRegardless()
+        if placement == nil {
+            savePlacements()
+            note.showTemporarilyInFront()
+        } else {
+            note.orderFrontRegardless()
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
