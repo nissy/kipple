@@ -43,14 +43,13 @@ APPLE_INSTALLER_IDENTITY ?= 3rd Party Mac Developer Installer
 APP_STORE_CONNECT_APPLE_ID ?= $(APPLE_ID)
 APP_STORE_CONNECT_PASSWORD ?= $(APPLE_PASSWORD)
 APP_STORE_CONNECT_PROVIDER ?= $(DEVELOPMENT_TEAM)
+NOTARIZE_WAIT ?= 0
 
 # Version management
 VERSION_FILE = VERSION
 VERSION = $(shell cat $(VERSION_FILE) 2>/dev/null || echo "1.0.0")
 BUILD_NUMBER = $(shell date +%Y%m%d%H%M%S)
 BUILD_NUMBER ?= $(shell git rev-list --count HEAD 2>/dev/null || echo "1")
-APPLE_ID ?= $(APPLE_ID)
-APPLE_PASSWORD ?= $(APPLE_PASSWORD)
 
 # Colors for output
 RED = \033[0;31m
@@ -92,11 +91,13 @@ help: ## Show this help message
 	@echo ""
 	@echo "$(YELLOW)=== Production Commands ===$(NC)"
 	@echo "  $(GREEN)make build$(NC)         Build production version"
-	@echo "  $(GREEN)make release$(NC)       Full release build (clean, lint, test, archive, package, dmg)"
+	@echo "  $(GREEN)make release$(NC)       Build, notarize, and export release assets by version"
+	@echo "  $(GREEN)make appcast$(NC)       Export a stapled DMG and signed appcast by version"
 	@echo "  $(GREEN)make update-assets$(NC) Prepare the notarized DMG and signed appcast for GitHub Releases"
 	@echo "  $(GREEN)make appstore$(NC)      Clean, lint, test, and export .pkg for Mac App Store"
 	@echo "  $(GREEN)make appstore-upload$(NC) Upload exported pkg to App Store Connect"
 	@echo "  $(GREEN)make notarize$(NC)      Notarize DMG for distribution"
+	@echo "  $(GREEN)make notarize-staple$(NC) Staple an approved DMG and export release assets by version"
 	@echo "  $(GREEN)make clean-release$(NC) Clean release build"
 	@echo ""
 	@echo "$(YELLOW)All available targets:$(NC)"
@@ -417,35 +418,31 @@ dmg: package ## Create DMG for distribution
 	@echo "$(BLUE)Signing DMG…$(NC)"
 	codesign --force --sign "Developer ID Application" "$(DMG_PATH)" -v
 
-notarize: ## Submit DMG for notarization (async - returns submission ID)
+notarize: ## Submit DMG for notarization (set NOTARIZE_WAIT=1 to wait for approval)
 	@echo "$(BLUE)Submitting DMG for notarization…$(NC)"
-	@if [ -z "$(APPLE_ID)" ] || [ -z "$(APPLE_PASSWORD)" ]; then \
-		echo "$(RED)Error: APPLE_ID and APPLE_PASSWORD environment variables must be set$(NC)"; \
+	@set -eu; \
+	if [ -z "$${APPLE_ID:-}" ] || [ -z "$${APPLE_PASSWORD:-}" ]; then \
+		printf '%s\n' 'Error: APPLE_ID and APPLE_PASSWORD environment variables must be set' >&2; \
 		exit 1; \
-	fi
-	@if [ ! -f "$(DMG_PATH)" ]; then \
-		echo "$(RED)Error: DMG file not found at $(DMG_PATH)$(NC)"; \
-		echo "$(YELLOW)Run 'make dmg' first to create the DMG$(NC)"; \
+	fi; \
+	if [ ! -f "$(DMG_PATH)" ]; then \
+		printf '%s\n' 'Error: Run make dmg first to create $(DMG_PATH)' >&2; \
 		exit 1; \
-	fi
-	@SUBMISSION_ID=$$(xcrun notarytool submit "$(DMG_PATH)" \
-		--apple-id "$(APPLE_ID)" \
-		--password "$(APPLE_PASSWORD)" \
+	fi; \
+	result=$$(xcrun notarytool submit "$(DMG_PATH)" \
+		--apple-id "$$APPLE_ID" \
+		--password "$$APPLE_PASSWORD" \
 		--team-id "$(DEVELOPMENT_TEAM)" \
-		--output-format json | grep -o '"id":"[^"]*"' | cut -d'"' -f4); \
-	if [ -n "$$SUBMISSION_ID" ]; then \
-		echo "$(GREEN)Submission ID: $$SUBMISSION_ID$(NC)"; \
-		echo "$$SUBMISSION_ID" > $(PROD_BUILD_DIR)/notarization-id.txt; \
-		echo ""; \
-		echo "$(YELLOW)Next steps:$(NC)"; \
-		echo "  1. Check status: make notarize-status"; \
-		echo "  2. Once approved, staple: make notarize-staple"; \
-		echo ""; \
-		echo "$(BLUE)Or check status directly:$(NC)"; \
-		echo "  xcrun notarytool info $$SUBMISSION_ID --apple-id \"$(APPLE_ID)\" --password \"$(APPLE_PASSWORD)\" --team-id \"$(DEVELOPMENT_TEAM)\""; \
+		$(if $(filter 1,$(NOTARIZE_WAIT)),--wait) --output-format json); \
+	submission_id=$$(printf '%s\n' "$$result" | /usr/bin/plutil -extract id raw -o - -); \
+	printf '%s\n' "$$submission_id" > "$(PROD_BUILD_DIR)/notarization-id.txt"; \
+	printf 'Submission ID: %s\n' "$$submission_id"; \
+	if [ "$(NOTARIZE_WAIT)" = 1 ]; then \
+		status=$$(printf '%s\n' "$$result" | /usr/bin/plutil -extract status raw -o - -); \
+		printf 'Notarization status: %s\n' "$$status"; \
+		test "$$status" = Accepted; \
 	else \
-		echo "$(RED)Failed to submit for notarization$(NC)"; \
-		exit 1; \
+		printf '%s\n' 'Check with make notarize-status, then run make notarize-staple once approved.'; \
 	fi
 
 notarize-status: ## Check notarization status (use SUBMISSION_ID=xxx or reads from file)
@@ -468,7 +465,7 @@ notarize-status: ## Check notarization status (use SUBMISSION_ID=xxx or reads fr
 		--password "$(APPLE_PASSWORD)" \
 		--team-id "$(DEVELOPMENT_TEAM)"
 
-notarize-staple: ## Staple notarization ticket to DMG after approval
+notarize-staple: ## Staple an approved DMG and export release assets by version
 	@echo "$(BLUE)Stapling notarization ticket to DMG…$(NC)"
 	@if [ ! -f "$(DMG_PATH)" ]; then \
 		echo "$(RED)Error: DMG file not found at $(DMG_PATH)$(NC)"; \
@@ -477,7 +474,6 @@ notarize-staple: ## Staple notarization ticket to DMG after approval
 	@echo "$(BLUE)Checking if DMG is notarized…$(NC)"
 	@if xcrun stapler staple "$(DMG_PATH)"; then \
 		echo "$(GREEN)Successfully stapled notarization ticket!$(NC)"; \
-		echo "$(GREEN)DMG is ready for distribution: $(DMG_PATH)$(NC)"; \
 		echo ""; \
 		echo "$(BLUE)Verifying stapled DMG…$(NC)"; \
 		spctl -a -t open --context context:primary-signature -v "$(DMG_PATH)" || true; \
@@ -486,19 +482,20 @@ notarize-staple: ## Staple notarization ticket to DMG after approval
 		echo "$(YELLOW)Make sure notarization is complete with: make notarize-status$(NC)"; \
 		exit 1; \
 	fi
+	$(MAKE) appcast
 
-release: clean lint test dmg ## Full release build (clean, lint, test, archive, package, dmg)
-	@echo "$(GREEN)Release build complete!$(NC)"
-	@echo "$(GREEN)DMG ready at: $(DMG_PATH)$(NC)"
-	@echo ""
-	@echo "$(YELLOW)Next steps:$(NC)"
-	@echo "  1. Set APPLE_ID and APPLE_PASSWORD environment variables"
-	@echo "  2. Run 'make notarize' to submit DMG for notarization"
-	@echo "  3. Run 'make notarize-status' to check notarization progress"
-	@echo "  4. Run 'make notarize-staple' once notarization is approved"
-	@echo "  5. Run 'make update-assets' to prepare the signed update feed"
+release: ## Build, notarize, and export release assets by version
+	$(MAKE) clean
+	$(MAKE) lint
+	$(MAKE) test
+	$(MAKE) dmg
+	$(MAKE) notarize NOTARIZE_WAIT=1
+	$(MAKE) notarize-staple
 
-.PHONY: update-assets
+.PHONY: appcast update-assets
+appcast: ## Export a stapled DMG and signed appcast by version
+	@bash Scripts/prepare_update_assets.sh "$(DMG_PATH)" "$(SPARKLE_BIN)" "$(PROD_BUILD_DIR)" --replace-assets
+
 update-assets: ## Prepare the notarized DMG and signed appcast for GitHub Releases
 	@bash Scripts/prepare_update_assets.sh "$(DMG_PATH)" "$(SPARKLE_BIN)" "$(PROD_BUILD_DIR)/github"
 

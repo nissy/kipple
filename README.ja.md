@@ -166,8 +166,10 @@ DMG 配布版は **設定 → 一般 → ソフトウェアアップデート** 
 ### DMG 版の更新配布
 
 1. `make bump-version VERSION=<バージョン>` でバージョンとビルド番号を更新します。Sparkle はビルド番号で新旧を判定します。
-2. DMG を作成して公証し、`make notarize-staple` の後に `make update-assets` を実行します。
-3. `build/release/github/v<バージョン>/` の `Kipple.dmg` と `appcast.xml` を、同じタグの GitHub Releases ドラフトに添付してから最新の正式リリースとして公開します。
+2. `APPLE_ID` と `APPLE_PASSWORD`（アプリ用パスワード）を環境変数に設定し、`make release` を実行します。DMG を作成し、公証の承認とチケットの添付を済ませてから、署名済みの `appcast.xml` を生成します。
+3. `build/release/v<バージョン>/` の `Kipple.dmg` と `appcast.xml` を、同じタグの GitHub Releases ドラフトに添付してから最新の正式リリースとして公開します。
+
+公証を手動で進める場合も、`make notarize-staple` でチケットを添付すると同じバージョン別フォルダに両ファイルが出力されます。チケット添付済みの DMG から出力を更新するには `make appcast` を使います。
 
 署名にはログインキーチェーンの Sparkle アカウント `com.nissy.Kipple` を使います。署名する Mac を変更する場合は、同じ秘密鍵を安全に移行してください。Sparkle を初めて搭載する版は DMG からインストールします。
 

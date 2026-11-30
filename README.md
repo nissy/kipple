@@ -167,8 +167,10 @@ Keep the signing identity consistent between builds. Unsigned or ad-hoc builds c
 ### Publishing DMG updates
 
 1. Run `make bump-version VERSION=<version>` to advance both the version and build number. Sparkle uses the build number to detect newer releases.
-2. Build and notarize the DMG, then run `make notarize-staple` followed by `make update-assets`.
-3. Attach `Kipple.dmg` and `appcast.xml` from `build/release/github/v<version>/` to a GitHub Releases draft for that tag. Publish it as the latest stable release.
+2. Set `APPLE_ID` and `APPLE_PASSWORD` (an app-specific password) in your environment, then run `make release`. It builds the DMG, waits for notarization, staples the ticket, and generates the signed `appcast.xml`.
+3. Attach `Kipple.dmg` and `appcast.xml` from `build/release/v<version>/` to a GitHub Releases draft for that tag. Publish it as the latest stable release.
+
+For manual notarization, `make notarize-staple` also exports both files to the versioned directory. To refresh the output for an already stapled DMG, run `make appcast`.
 
 Signing uses the Sparkle account `com.nissy.Kipple` in the login keychain. Transfer the same private key securely if signing on a different Mac. Install the first Sparkle-enabled release from the DMG.
 
