@@ -283,6 +283,10 @@ final class ComparisonClipboardCopyTests: XCTestCase {
             input.listMarkers = [item.marker]
             XCTAssertTrue(input.matches(exact))
 
+            write("項目A\n項目B\n項目C", to: pasteboard)
+            XCTAssertTrue(pasteboard.setString(amazon.absoluteString, forType: sourceType))
+            XCTAssertFalse(input.matches(try XCTUnwrap(reader.read())))
+
             write("項目 A\n\n項目 D\n\n項目 C", to: pasteboard)
             XCTAssertTrue(pasteboard.setString(amazon.absoluteString, forType: sourceType))
             XCTAssertFalse(input.matches(try XCTUnwrap(reader.read())))
@@ -404,6 +408,30 @@ final class ComparisonClipboardCopyTests: XCTestCase {
 }
 
 extension ComparisonClipboardCopyTests {
+    func testComparisonStopsWhenTheSecondCopyDoesNotWrite() async {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let reader = ClipboardReader(pasteboard: pasteboard) { .alwaysAllow }
+        write("Original", to: pasteboard)
+        let stamp = reader.observation
+        let copied = "Copy with no accessible selection match"
+        var attempts = 0
+
+        let result = await ComparisonClipboardCopy.capture(
+            reader: reader, stamp: stamp, input: comparisonInput("Accessible selection"), isCurrent: { true },
+            sendCopy: {
+                attempts += 1
+                if attempts == 1 { self.write(copied, to: pasteboard) }
+                return true
+            }
+        )
+
+        guard case .interrupted = result else { return XCTFail("Expected comparison to stop") }
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(pasteboard.changeCount, stamp.changeCount + 1)
+        XCTAssertEqual(pasteboard.string(forType: .string), copied)
+    }
+
     func testComparisonRestoresOriginalFormatsAfterConfirmingTwoNativeCopies() async {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
@@ -436,26 +464,25 @@ extension ComparisonClipboardCopyTests {
         XCTAssertEqual(history.map(\.content), ["Original"])
     }
 
-    func testDesktopNoteChecksDeclaredSourceBeforeAcceptingChangedNativeText() async {
+    func testDesktopNoteRequiresConfirmationWhenTheDeclaredSourceMatchesButTheTextDiffers() async {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
         let reader = ClipboardReader(pasteboard: pasteboard) { .alwaysAllow }
         let input = comparisonInput("Selected text")
         let source = NSPasteboard.PasteboardType("org.nspasteboard.source")
-        for bundleID in ["com.google.Chrome", "com.apple.Safari"] {
-            let expectedMatch = bundleID == input.bundleID
+        for (bundleID, repeats) in [("com.google.Chrome", false), ("com.google.Chrome", true), ("com.apple.Safari", true)] {
+            let shouldConfirm = bundleID == input.bundleID
+            let firstText = "Text formatted by the source app"
+            var attempts = 0
             let result = await ComparisonClipboardCopy.confirmDesktopNoteCopy(
-                at: reader.observation, input: input,
-                refresh: {
-                    XCTFail("The declared source already determines whether to use the copy")
-                    return nil
-                },
+                reader: reader, at: reader.observation, input: input, refresh: { nil },
                 takeCopy: { before in
                     await ComparisonClipboardCopy.keepNativeCopy(
                         reader: reader, stamp: before, isCurrent: { true },
                         sendCopy: {
+                            attempts += 1
                             let item = NSPasteboardItem()
-                            item.setString("Text formatted by the source app", forType: .string)
+                            item.setString(attempts == 1 || repeats ? firstText : "Unrelated copy", forType: .string)
                             item.setString(bundleID, forType: source)
                             pasteboard.clearContents()
                             return pasteboard.writeObjects([item])
@@ -463,7 +490,8 @@ extension ComparisonClipboardCopyTests {
                     )
                 }
             )
-            XCTAssertEqual(result?.text, expectedMatch ? "Text formatted by the source app" : nil)
+            XCTAssertEqual(attempts, shouldConfirm ? 2 : 1)
+            XCTAssertEqual(result?.text, shouldConfirm && repeats ? firstText : nil)
         }
     }
 
@@ -474,7 +502,7 @@ extension ComparisonClipboardCopyTests {
         let input = comparisonInput("Selected text")
         let original = reader.observation
         let result = await ComparisonClipboardCopy.confirmDesktopNoteCopy(
-            at: original, input: input,
+            reader: reader, at: original, input: input,
             refresh: {
                 self.write("Newer copy", to: pasteboard)
                 return input

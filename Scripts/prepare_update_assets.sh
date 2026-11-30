@@ -6,10 +6,12 @@ fail() {
     exit 1
 }
 
-[ "$#" -eq 3 ] || fail "Usage: $0 <notarized-dmg> <sparkle-bin-dir> <output-dir>"
+[ "$#" -eq 3 ] || [ "$#" -eq 4 ] || fail "Usage: $0 <notarized-dmg> <sparkle-bin-dir> <output-dir> [--replace-assets]"
 dmg=$1
 sparkle_bin=$2
 output=$3
+mode=${4:-}
+[ -z "$mode" ] || [ "$mode" = --replace-assets ] || fail "Unknown option: $mode"
 account=com.nissy.Kipple
 repo=https://github.com/nissy/kipple
 
@@ -54,7 +56,9 @@ mounted=false
 
 tag="v$version"
 destination="$output/$tag"
-[ ! -e "$destination" ] || fail "Release assets already exist: $destination"
+if [ "${mode}" != --replace-assets ]; then
+    [ ! -e "$destination" ] || fail "Release assets already exist: $destination"
+fi
 [ "$("$sparkle_bin/generate_keys" --account "$account" -p)" = "$public_key" ] \
     || fail "The Keychain signing key does not match the public key embedded in the app"
 
@@ -67,5 +71,32 @@ signature=$(/usr/bin/xmllint --xpath 'string(//enclosure/@*[local-name()="edSign
 "$sparkle_bin/sign_update" --account "$account" --verify "$asset" "$signature"
 "$sparkle_bin/sign_update" --account "$account" --verify "$appcast"
 
-python3 -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' "$assets" "$destination"
+python3 - "$assets" "$destination" "$mode" <<'PY'
+import fcntl
+import os
+from pathlib import Path
+import sys
+
+source, destination = map(Path, sys.argv[1:3])
+directory = os.open(destination.parent, os.O_RDONLY | os.O_DIRECTORY)
+try:
+    fcntl.flock(directory, fcntl.LOCK_EX)
+    if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
+        sys.exit(f"Error: Expected a release directory: {destination}")
+    if not destination.exists():
+        source.rename(destination)
+    elif sys.argv[3] == "--replace-assets":
+        dmg = destination / "Kipple.dmg"
+        appcast = destination / "appcast.xml"
+        if dmg.is_dir() or appcast.is_dir():
+            sys.exit(f"Error: An asset path is a directory: {destination}")
+        # Install the verified feed last so a partial replacement cannot leave a stale feed.
+        appcast.unlink(missing_ok=True)
+        (source / dmg.name).replace(dmg)
+        (source / appcast.name).replace(appcast)
+    else:
+        sys.exit(f"Error: Release assets already exist: {destination}")
+finally:
+    os.close(directory)
+PY
 printf 'Attach %s/Kipple.dmg and %s/appcast.xml to release %s.\n' "$destination" "$destination" "$tag"

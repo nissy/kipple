@@ -11,7 +11,7 @@ final class ClipboardReader: ObservableObject {
         let accessRevision: UInt64
     }
 
-    struct Snapshot: Sendable {
+    struct Snapshot: Equatable, Sendable {
         let stamp: Stamp
         let text: String?
         let richText: ClipboardRichText?
@@ -20,10 +20,11 @@ final class ClipboardReader: ObservableObject {
         let htmlByItem: [Data?]
         var source: Source?
         let hasSourceDeclaration: Bool
+        let hasFileURL: Bool
         let shouldExcludeFromHistory: Bool
     }
 
-    struct Source: Sendable {
+    struct Source: Equatable, Sendable {
         let name: String?
         let bundleID: String?
         let processID: Int32?
@@ -94,8 +95,9 @@ final class ClipboardReader: ObservableObject {
     }
 
     /// A retry is explicit user intent; polling never repeatedly asks for the same content.
-    func read(retry: Bool = false) -> Snapshot? {
+    func read(retry: Bool = false, useCache: Bool = true) -> Snapshot? {
         if retry { invalidate() }
+        if !useCache { cached = nil }
         let stamp = observation
         guard accessBehavior != .alwaysDeny else { return nil }
         if let cached, cached.stamp == stamp { return cached }
@@ -123,6 +125,7 @@ final class ClipboardReader: ObservableObject {
             stamp: resultStamp, text: text, richText: richText, sourceURI: sourceURI,
             chromiumSourceURL: chromiumSourceURL, htmlByItem: htmlByItem, source: source,
             hasSourceDeclaration: types?.contains(Self.sourceBundleType) == true,
+            hasFileURL: types?.contains(.fileURL) == true,
             shouldExcludeFromHistory: !Self.historyExcludedTypes.isDisjoint(with: types ?? [])
         )
         cached = snapshot
@@ -233,12 +236,20 @@ final class ClipboardReader: ObservableObject {
     }
 
     nonisolated static func selectedText(on element: AXUIElement) -> String? {
-        if let text = accessibilityValue(kAXSelectedTextAttribute, on: element) as? String, !text.isEmpty {
-            return text
-        }
+        let text = accessibilityValue(kAXSelectedTextAttribute, on: element) as? String
+        if let text, !text.isEmpty { return text }
         // Safari can expose web content selection through the SDK's text marker attributes.
-        guard let range = selectedRange(on: element) else { return nil }
-        return accessibilityParameter("AXStringForTextMarkerRange", on: element, with: range) as? String
+        if let range = selectedRange(on: element),
+           let selection = accessibilityParameter("AXStringForTextMarkerRange", on: element, with: range) as? String {
+            return selection
+        }
+        guard let value = accessibilityValue(kAXSelectedTextRangeAttribute, on: element),
+              CFGetTypeID(value) == AXValueGetTypeID() else { return text }
+        var range = CFRange()
+        guard AXValueGetValue(unsafeDowncast(value, to: AXValue.self), .cfRange, &range),
+              range.location >= 0, range.length >= 0 else { return text }
+        // A nonempty range without text leaves the native copy as the source of the selection.
+        return range.length == 0 ? "" : nil
     }
 
     nonisolated static func webPageURL(on element: AXUIElement) -> URL? {

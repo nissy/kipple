@@ -31,56 +31,58 @@ extension ClipboardReader {
             return true
         }
 
-        func matchesSelectionText(_ copiedText: String) -> Bool {
-            // AX can differ in whitespace and Unicode composition. Keep the native copy's representation.
-            let selectedBody = text.filter { !$0.isWhitespace }
-            return copiedText == text || (!selectedBody.isEmpty && selectedBody == copiedText.filter { !$0.isWhitespace })
-        }
-
         func matches(_ copy: Snapshot) -> Bool {
             guard let copiedText = copy.text, !copiedText.isEmpty, acceptsSource(of: copy) else { return false }
-            if matchesSelectionText(copiedText) { return true }
+            if copiedText == text { return true }
             guard !listMarkers.isEmpty, let webPageURL, let sourceURI = copy.sourceURI,
                   URL(string: sourceURI, encodingInvalidCharacters: false) == webPageURL else { return false }
             let selectedLines = text.split(whereSeparator: \.isNewline)
             let listBodies = selectedLines.map { line in
-                var body = line.drop(while: \.isWhitespace)
-                if let first = body.first, listMarkers.contains(first) {
-                    body = body.dropFirst()
+                let unindented = line.drop(while: \.isWhitespace)
+                var body = line
+                if let first = unindented.first, listMarkers.contains(first) {
+                    body = unindented.dropFirst()
+                    if body.first?.isWhitespace == true { body = body.dropFirst() }
                 }
-                let trimmed = body.filter { !$0.isWhitespace }
                 // Some accessibility trees put a separate list marker at the end of the preceding line.
-                if let last = trimmed.last, listMarkers.contains(last), ClipboardReader.isPrivateUseMarker(last) {
-                    return String(trimmed.dropLast())
+                if let last = body.last, listMarkers.contains(last), ClipboardReader.isPrivateUseMarker(last) {
+                    body = body.dropLast()
                 }
-                return trimmed
+                return body
             }
-            let selectedBodies = listBodies.filter { !$0.isEmpty }
+            let selectedBodies = listBodies.filter { !$0.allSatisfy(\.isWhitespace) }
             let copiedBodies = copiedText
                 .split(whereSeparator: \.isNewline)
-                .map { $0.filter { !$0.isWhitespace } }
-                .filter { !$0.isEmpty }
+                .filter { !$0.allSatisfy(\.isWhitespace) }
             return !selectedBodies.isEmpty && selectedBodies == copiedBodies
         }
     }
 
-    static func comparisonInput(in target: NSRunningApplication, includeListMarkers: Bool = true) async -> ComparisonInput? {
+    static func comparisonInput(in target: NSRunningApplication, forDesktopNote: Bool = false) async -> ComparisonInput? {
         let processID = target.processIdentifier
         let bundleID = target.bundleIdentifier
         let input = await Task.detached(priority: .userInitiated) { () -> ComparisonInput? in
             let app = AXUIElementCreateApplication(processID)
             AXUIElementSetMessagingTimeout(app, 0.10)
             let window = accessibilityElement(kAXFocusedWindowAttribute, on: app)
-            guard let focused = accessibilityElement(kAXFocusedUIElementAttribute, on: app),
-                  let selection = selectedText(on: focused), !selection.isEmpty else { return nil }
+            guard let focused = accessibilityElement(kAXFocusedUIElementAttribute, on: app) else { return nil }
+            let selection = selectedText(on: focused)
+            guard selection?.isEmpty != true else { return nil }
+            if selection == nil {
+                // File selections can also return plain text when copied. Only fall back for text views.
+                let role = accessibilityValue(kAXRoleAttribute, on: focused) as? String
+                guard forDesktopNote, let role, [kAXTextAreaRole, kAXTextFieldRole, "AXWebArea"].contains(role)
+                else { return nil }
+            }
+            let text = selection ?? ""
             let focus = ComparisonFocus(window: window, element: focused)
-            let decorations = includeListMarkers ? listDecorations(in: selection, on: focused) : []
+            let decorations = forDesktopNote ? [] : listDecorations(in: text, on: focused)
             let url = decorations.isEmpty ? webPageURL(on: focused) : enclosingPageURL(on: focused)
             let bounds = window.flatMap { windowBounds(on: $0) }
             let title = window.flatMap { accessibilityValue(kAXTitleAttribute, on: $0) as? String }
             guard focus.matches(app) else { return nil }
             return ComparisonInput(
-                text: selection, bundleID: bundleID, webPageURL: url, windowBounds: bounds,
+                text: text, bundleID: bundleID, webPageURL: url, windowBounds: bounds,
                 listMarkers: decorations, focus: focus, windowTitle: title
             )
         }.value
