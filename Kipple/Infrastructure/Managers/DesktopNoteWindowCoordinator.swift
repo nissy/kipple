@@ -66,7 +66,11 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
         adapter: ModernClipboardServiceAdapter = .shared,
         defaults: UserDefaults? = nil,
         playRepeatedCopySound: @escaping () -> Void = {
-            if NSSound(named: NSSound.Name("Purr"))?.play() != true { NSSound.beep() }
+            if let sound = NSSound(named: NSSound.Name("Purr")) {
+                if sound.isPlaying { sound.stop() }
+                if sound.play() { return }
+            }
+            NSSound.beep()
         }
     ) {
         self.adapter = adapter
@@ -79,7 +83,10 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
         }
         repeatedCopyObservation = adapter.repeatedCopyDesktopNoteRequests.sink { [weak self] itemID in
             Task {
-                guard let self, await self.post(itemID, on: nil) else { return }
+                guard let self else { return }
+                if !self.revealPostedNote(itemID) {
+                    guard await self.post(itemID, on: nil) else { return }
+                }
                 self.playRepeatedCopySound()
             }
         }
@@ -104,13 +111,42 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
         _ = await post(itemID, on: screen)
     }
 
+    func postCopiedSelection(in app: NSRunningApplication) async {
+        await postCopiedSelection { reader, stamp in
+            await ComparisonClipboardCopy.copyForDesktopNote(reader: reader, stamp: stamp, in: app)
+        }
+    }
+
+    func postCopiedSelection(_ copy: @escaping ModernClipboardService.DesktopNoteCopy) async {
+        guard !isTerminating, !NSScreen.screens.isEmpty,
+              let result = await adapter.protectDesktopNoteFromCopy(copy) else { return }
+        let id = result.item.id
+        if result.newlyProtected {
+            await closingNotes[id]?.value
+            guard await openProtectedNote(result.item, on: nil) else { return }
+        } else {
+            guard revealPostedNote(id) else { return }
+        }
+        playRepeatedCopySound()
+    }
+
+    private func revealPostedNote(_ itemID: UUID) -> Bool {
+        guard !isTerminating, closingNotes[itemID] == nil, let note = notes[itemID] else { return false }
+        note.showTemporarilyInFront()
+        return true
+    }
+
     private func post(_ itemID: UUID, on screen: NSScreen?) async -> Bool {
         guard !isTerminating, notes[itemID] == nil, !NSScreen.screens.isEmpty,
               let item = await adapter.protectHistoryForDesktopNote(itemID) else { return false }
+        return await openProtectedNote(item, on: screen)
+    }
+
+    private func openProtectedNote(_ item: ClipItem, on screen: NSScreen?) async -> Bool {
         guard !isTerminating, let destination = DesktopNoteDisplay.destination(
             preferredID: AppSettings.shared.desktopNoteDisplayID, originatingScreen: screen, among: NSScreen.screens
         ) else {
-            await adapter.removeDesktopNoteProtection(itemID)
+            await adapter.removeDesktopNoteProtection(item.id)
             return false
         }
         openNote(for: item, on: destination)
@@ -168,8 +204,12 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
             savePlacements()
         }
         placements[id] = note.placement
-        if placement == nil { savePlacements() }
-        note.orderFrontRegardless()
+        if placement == nil {
+            savePlacements()
+            note.showTemporarilyInFront()
+        } else {
+            note.orderFrontRegardless()
+        }
     }
 
     func windowWillClose(_ notification: Notification) {

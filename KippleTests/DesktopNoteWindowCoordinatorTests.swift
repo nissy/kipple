@@ -113,6 +113,7 @@ final class DesktopNoteWindowCoordinatorTests: XCTestCase {
         defer { window.close() }
         XCTAssertNotIdentical(window, original)
         XCTAssertTrue(reopened.isPosted(item.id))
+        XCTAssertEqual(window.level.rawValue, NSWindow.Level.normal.rawValue - 1)
         XCTAssertEqual(window.frame, saved.frame)
         XCTAssertEqual(window.placement.color, .legacyPink)
 
@@ -245,16 +246,27 @@ final class DesktopNoteWindowCoordinatorTests: XCTestCase {
         }
 
         await coordinator.toggle(first.id, on: screen)
+        let firstNote = try XCTUnwrap(NSApp.windows.first { $0.title == title })
+        XCTAssertEqual(firstNote.level, .floating)
         await coordinator.toggle(second.id, on: screen)
+        let secondNote = try XCTUnwrap(NSApp.windows.first { $0.title == secondTitle })
+        XCTAssertEqual(secondNote.level, .floating)
         XCTAssertTrue(coordinator.isPosted(first.id))
         XCTAssertTrue(coordinator.isPosted(second.id))
 
-        let firstNote = try XCTUnwrap(NSApp.windows.first { $0.title == title })
         XCTAssertTrue(firstNote.isVisible)
         XCTAssertFalse(firstNote.hidesOnDeactivate)
         XCTAssertTrue(firstNote.canBecomeKey)
+        XCTAssertFalse(firstNote.isKeyWindow)
+        XCTAssertFalse(secondNote.isKeyWindow)
+
+        let deadline = ContinuousClock.now + .milliseconds(2_400)
+        while secondNote.level == .floating, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
         XCTAssertGreaterThan(firstNote.level.rawValue, Int(CGWindowLevelForKey(.desktopIconWindow)))
         XCTAssertEqual(firstNote.level.rawValue, NSWindow.Level.normal.rawValue - 1)
+        XCTAssertEqual(secondNote.level.rawValue, NSWindow.Level.normal.rawValue - 1)
 
         firstNote.performClose(nil)
         XCTAssertFalse(firstNote.isVisible)

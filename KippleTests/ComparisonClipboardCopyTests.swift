@@ -81,14 +81,17 @@ final class ComparisonClipboardCopyTests: XCTestCase {
         let input = comparisonInput("Selected", page: amazon)
 
         let result = await service.performClipboardComparison(at: stamp) {
-            await ComparisonClipboardCopy.capture(reader: reader, stamp: stamp, input: input, isCurrent: { true }, sendCopy: {
-                self.write("A newer copy", to: pasteboard)
+            var copies = ["A newer copy", "Selected"].makeIterator()
+            return await ComparisonClipboardCopy.capture(reader: reader, stamp: stamp, input: input, isCurrent: { true }, sendCopy: {
+                guard let text = copies.next() else { return false }
+                self.write(text, to: pasteboard)
                 return pasteboard.setString(self.amazon.absoluteString, forType: self.sourceType)
             })
         }
 
         guard case .interrupted = result else { return XCTFail("Expected the newer copy to interrupt") }
         XCTAssertEqual(pasteboard.string(forType: .string), "A newer copy")
+        XCTAssertEqual(pasteboard.string(forType: sourceType), amazon.absoluteString)
         await service.checkClipboardForTesting()
         let history = await service.getHistory()
         XCTAssertEqual(history.map(\.content), ["A newer copy", "Original"])
@@ -397,6 +400,98 @@ final class ComparisonClipboardCopyTests: XCTestCase {
 
     private func comparisonInput(_ selection: String, page: URL? = nil) -> ClipboardReader.ComparisonInput {
         .init(text: selection, bundleID: "com.google.Chrome", webPageURL: page, windowBounds: nil)
+    }
+}
+
+extension ComparisonClipboardCopyTests {
+    func testComparisonRestoresOriginalFormatsAfterConfirmingTwoNativeCopies() async {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let reader = ClipboardReader(pasteboard: pasteboard) { .alwaysAllow }
+        let service = ModernClipboardService(testRepository: MockClipboardRepository(), clipboardReader: reader)
+        let oldHTML = Data("<b>Original</b>".utf8)
+        write("Original", to: pasteboard)
+        XCTAssertTrue(pasteboard.setData(oldHTML, forType: .html))
+        await service.checkClipboardForTesting()
+        let stamp = reader.observation
+        let input = comparisonInput("Table row")
+
+        let result = await service.performClipboardComparison(at: stamp) {
+            await ComparisonClipboardCopy.capture(
+                reader: reader, stamp: stamp, input: input, isCurrent: { true },
+                sendCopy: {
+                    self.write("Table row\tLast cell", to: pasteboard)
+                    return true
+                }
+            )
+        }
+
+        guard case let .restored(text, restored, false) = result else { return XCTFail("Expected a comparison") }
+        XCTAssertEqual(text, "Table row\tLast cell")
+        XCTAssertEqual(restored.changeCount, stamp.changeCount + 3)
+        XCTAssertEqual(pasteboard.string(forType: .string), "Original")
+        XCTAssertEqual(pasteboard.data(forType: .html), oldHTML)
+        await service.checkClipboardForTesting()
+        let history = await service.getHistory()
+        XCTAssertEqual(history.map(\.content), ["Original"])
+    }
+
+    func testDesktopNoteChecksDeclaredSourceBeforeAcceptingChangedNativeText() async {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let reader = ClipboardReader(pasteboard: pasteboard) { .alwaysAllow }
+        let input = comparisonInput("Selected text")
+        let source = NSPasteboard.PasteboardType("org.nspasteboard.source")
+        for bundleID in ["com.google.Chrome", "com.apple.Safari"] {
+            let expectedMatch = bundleID == input.bundleID
+            let result = await ComparisonClipboardCopy.confirmDesktopNoteCopy(
+                at: reader.observation, input: input,
+                refresh: {
+                    XCTFail("The declared source already determines whether to use the copy")
+                    return nil
+                },
+                takeCopy: { before in
+                    await ComparisonClipboardCopy.keepNativeCopy(
+                        reader: reader, stamp: before, isCurrent: { true },
+                        sendCopy: {
+                            let item = NSPasteboardItem()
+                            item.setString("Text formatted by the source app", forType: .string)
+                            item.setString(bundleID, forType: source)
+                            pasteboard.clearContents()
+                            return pasteboard.writeObjects([item])
+                        }
+                    )
+                }
+            )
+            XCTAssertEqual(result?.text, expectedMatch ? "Text formatted by the source app" : nil)
+        }
+    }
+
+    func testDesktopNoteLeavesNewerClipboardBetweenTheTwoCopies() async {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let reader = ClipboardReader(pasteboard: pasteboard) { .alwaysAllow }
+        let input = comparisonInput("Selected text")
+        let original = reader.observation
+        let result = await ComparisonClipboardCopy.confirmDesktopNoteCopy(
+            at: original, input: input,
+            refresh: {
+                self.write("Newer copy", to: pasteboard)
+                return input
+            },
+            takeCopy: { before in
+                await ComparisonClipboardCopy.keepNativeCopy(
+                    reader: reader, stamp: before, isCurrent: { true },
+                    sendCopy: {
+                        XCTAssertEqual(before, original)
+                        self.write("Text formatted by the source app", to: pasteboard)
+                        return true
+                    }
+                )
+            }
+        )
+        XCTAssertNil(result)
+        XCTAssertEqual(pasteboard.string(forType: .string), "Newer copy")
     }
 }
 

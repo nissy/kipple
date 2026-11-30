@@ -4,6 +4,7 @@ import SwiftUI
 
 final class DesktopNotePanel: NSPanel {
     private static let minimumResizeWidth: CGFloat = 170
+    private static let desktopLevel = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1)
     static let toolbarItemSpace: CGFloat = 28
     let noteContentController: DesktopNoteContentController
     let colorStrip = NSView()
@@ -40,6 +41,7 @@ final class DesktopNotePanel: NSPanel {
     private var usesSavedFrame = false
     private var measuredPreviewSize: NSSize?
     private var liveResizeStartSize: NSSize?
+    private var foregroundTask: Task<Void, Never>?
     var editor: DesktopNoteEditor?
     private var previewSizeBeforeEditing: NSSize?
     private(set) var isSaving = false
@@ -90,7 +92,7 @@ final class DesktopNotePanel: NSPanel {
         hidesOnDeactivate = false
         becomesKeyOnlyIfNeeded = true
         // Stay immediately below regular application windows.
-        level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1)
+        level = Self.desktopLevel
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         title = HistoryItemPreviewContent.nonempty(item.title) ?? ""
         content.openURL = OpenURLAction { [weak self] url in
@@ -263,7 +265,21 @@ final class DesktopNotePanel: NSPanel {
         Self.refreshPointerCursorAfterTracking()
     }
 
+    func showTemporarilyInFront() {
+        foregroundTask?.cancel()
+        level = .floating
+        orderFrontRegardless()
+        let deadline = ContinuousClock.now + .seconds(2)
+        foregroundTask = Task { [weak self] in
+            do { try await Task.sleep(until: deadline) } catch { return }
+            self?.level = Self.desktopLevel
+            self?.foregroundTask = nil
+        }
+    }
+
     override func close() {
+        foregroundTask?.cancel()
+        foregroundTask = nil
         cancelSourceLinkOpen()
         cancelPointerGesture()
         clearPointerCursor()

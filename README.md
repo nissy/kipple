@@ -62,6 +62,8 @@ Use **Show Only Desktop Notes** to find posted items in history. Kipple restores
 
 In **Settings → Desktop Notes**, choose the default display format and the monitor where new notes appear. With **Create a note on repeated copy** enabled, copy the same text three times in a row within five seconds in another app to post a note.
 
+With Accessibility permission, you can assign **Post a desktop note** in the same settings. Select text in the active app and press the shortcut to copy it to the clipboard and post it as a note.
+
 ### Compare Text
 
 Set a shortcut in **Settings → General → Compare Text**. Copy the first text, select the second text in the active app, and press your shortcut. The clipboard appears on the left and the selection appears on the right. Each side supports up to 80,000 characters.

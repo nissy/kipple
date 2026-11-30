@@ -103,7 +103,7 @@ final class PlainTextPasteHotkey: ObservableObject {
             return .modifierRequired
         }
         guard !conflictsWithBuiltInShortcut(candidate),
-              !TextComparisonHotkey.shared.uses(keyCode: candidate.keyCode, modifiers: candidate.modifiers)
+              !ClipboardActionHotkey.reserves(keyCode: candidate.keyCode, modifiers: candidate.modifiers)
         else { return .shortcutUnavailable }
         unregister()
         guard candidate == .disabled || registerShortcut(candidate) else {

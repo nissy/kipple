@@ -31,6 +31,12 @@ struct DesktopNoteSettingsView: View {
                 .labelsHidden()
                 .frame(width: 205, alignment: .leading)
             }
+            ClipboardActionHotkeyRow(
+                hotkey: .desktopNote,
+                label: "Post a desktop note",
+                description: "Copy the selected text to the clipboard and post it as a desktop note.",
+                unavailableMessage: "The desktop note shortcut is unavailable. Choose a different shortcut."
+            )
             SettingsRow(
                 label: "Create a note on repeated copy",
                 description: "Copy the same text three times within five seconds in another app.",

@@ -114,7 +114,6 @@
 		63F9717BDA7C8F50CCDE3DCF /* MCPIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1351DBB094396B86B81A81B6 /* MCPIntegrationTests.swift */; };
 		65939935FA35A001FE8F0F88 /* MCPInputValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00E3284EED5CB21D206F724F /* MCPInputValidation.swift */; };
 		65F919646D1213477062A2C4 /* MenuBarApp+Testing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1EF33FDC2171B34E560EF64 /* MenuBarApp+Testing.swift */; };
-		6830AECE2331E34B1EE95396 /* TextComparisonHotkey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0759EA30FD576183B0B66899 /* TextComparisonHotkey.swift */; };
 		68CC7D8C02BD04A0939B67F8 /* MenuBarAppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4FA5B2DC8D6ED611907A4F3 /* MenuBarAppTests.swift */; };
 		68F3992E12D3E5D87BEA429A /* ApplicationTerminationControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30D335E5B2672C5D07DB3552 /* ApplicationTerminationControllerTests.swift */; };
 		6935656308D8E3CB273C38DF /* LegacyClipboardModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 945E790335E88C874DBFFC74 /* LegacyClipboardModel.swift */; };
@@ -270,6 +269,7 @@
 		F3C9555AFCA3FCDC61FC0A13 /* ModernClipboardServiceProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6805FAF51BA5FFDDC8167C46 /* ModernClipboardServiceProtocol.swift */; };
 		F54B58C44D8D8457403D5AD6 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 6752AEBCD45E494DC76F703C /* libsqlite3.tbd */; };
 		F75E81F10AFE3D009A4DCA29 /* HistoryLimitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 141F74397BC94FC87C361325 /* HistoryLimitTests.swift */; };
+		F784BDAC9416994B7E8B8711 /* ClipboardActionHotkey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 519F144AA749009B85184B1F /* ClipboardActionHotkey.swift */; };
 		F7CAB75FBE6AB03C336CC568 /* ScreenImageCaptureService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DABBCDDA93C2A620E7AF4E3 /* ScreenImageCaptureService.swift */; };
 		F7D5C7A7EA2DBE17355DF331 /* PlainTextPasteHotkeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED4C300944DF8DCACD7CC8BA /* PlainTextPasteHotkeyTests.swift */; };
 		F951BD7C4494652EB7375D3C /* ClipDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1137BB3FA8320272B443058 /* ClipDetailsView.swift */; };
@@ -324,7 +324,6 @@
 		059038BA0020408573DACE35 /* ClipboardTextFormatterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardTextFormatterTests.swift; sourceTree = "<group>"; };
 		06398FACC30948C9236C6822 /* ClipItemTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipItemTests.swift; sourceTree = "<group>"; };
 		06426214E3D8DA96749CAF3C /* OCRDocumentFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRDocumentFormatter.swift; sourceTree = "<group>"; };
-		0759EA30FD576183B0B66899 /* TextComparisonHotkey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextComparisonHotkey.swift; sourceTree = "<group>"; };
 		079318C17F34C2B41CA71235 /* ScreenSelectionOverlayControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenSelectionOverlayControllerTests.swift; sourceTree = "<group>"; };
 		0DF9FCF3609532B45FC45F36 /* ClipItemCategoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipItemCategoryTests.swift; sourceTree = "<group>"; };
 		0EA23C5EC4C9175B77D4B4FD /* DesktopNoteLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopNoteLayoutTests.swift; sourceTree = "<group>"; };
@@ -401,6 +400,7 @@
 		4F4130CAFDF410A6B18C974D /* CategoryClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoryClassifier.swift; sourceTree = "<group>"; };
 		4F9CCDC2584D955283D0F107 /* AppUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdater.swift; sourceTree = "<group>"; };
 		5032A99CF197BDF2E7531767 /* KippleMCP.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = KippleMCP.entitlements; sourceTree = "<group>"; };
+		519F144AA749009B85184B1F /* ClipboardActionHotkey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardActionHotkey.swift; sourceTree = "<group>"; };
 		521450FFCC0BA6B6EDA813C3 /* SimpleLineNumberSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimpleLineNumberSupport.swift; sourceTree = "<group>"; };
 		52B6956C199A0085806F2BE3 /* ComparisonClipboardCopyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComparisonClipboardCopyTests.swift; sourceTree = "<group>"; };
 		52F5321279A2B28308DD4153 /* FontSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FontSettingsTests.swift; sourceTree = "<group>"; };
@@ -660,6 +660,7 @@
 			children = (
 				4F9CCDC2584D955283D0F107 /* AppUpdater.swift */,
 				FA12870223E68802EBD570A8 /* CategoryManagerWindowCoordinator.swift */,
+				519F144AA749009B85184B1F /* ClipboardActionHotkey.swift */,
 				B73631357FF6C7128BB565B4 /* DesktopNoteContentController.swift */,
 				C345FAF5849606A32FA6AD11 /* DesktopNotePanel.swift */,
 				D4E6C6850BFC913A5B61EC7C /* DesktopNotePanel+ContextMenu.swift */,
@@ -669,7 +670,6 @@
 				F057A6186CAAB1DEC508005B /* PlainTextPasteHotkey.swift */,
 				E92A5D669E28B6552C2A5F48 /* SettingsWindowCoordinator.swift */,
 				AEFEE2E4DBEE84E717957C1A /* TextCaptureHotkeyManager.swift */,
-				0759EA30FD576183B0B66899 /* TextComparisonHotkey.swift */,
 				C9ED909BCBE92C9FDBF3BCA1 /* UserCategoryStore.swift */,
 				297CBB8448A107E022CAC728 /* WindowManager.swift */,
 			);
@@ -1549,6 +1549,7 @@
 				8611D0D8B61C3EFD2A7127C2 /* ClipItem.swift in Sources */,
 				C1E0095DB265071A8300FE2D /* ClipItemCategories.swift in Sources */,
 				9B5B4A7090370E17847FC213 /* ClipMetadata.swift in Sources */,
+				F784BDAC9416994B7E8B8711 /* ClipboardActionHotkey.swift in Sources */,
 				AC14F54787977FD78290F104 /* ClipboardFontSettingsView.swift in Sources */,
 				69BBCD48F8EAD65E6ED6BC17 /* ClipboardReader+Comparison.swift in Sources */,
 				5CBECC082D51D3AD2085D407 /* ClipboardReader.swift in Sources */,
@@ -1660,7 +1661,6 @@
 				AEE506B8A601E5E30A93DAC4 /* TextCaptureCoordinator.swift in Sources */,
 				5337AED8B1BAC762B9D43A1F /* TextCaptureHotkeyManager.swift in Sources */,
 				EAB4EDBBAB80AF4912F0D079 /* TextComparison.swift in Sources */,
-				6830AECE2331E34B1EE95396 /* TextComparisonHotkey.swift in Sources */,
 				CF4649E3044559D43D178176 /* TextComparisonSettingsView.swift in Sources */,
 				5F8884BCC951526F89310900 /* TextComparisonView.swift in Sources */,
 				A479002E570EF7A641085F51 /* TextComparisonWindow.swift in Sources */,

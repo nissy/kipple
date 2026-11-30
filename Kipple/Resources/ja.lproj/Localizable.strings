@@ -48,6 +48,9 @@
 "Automatic display" = "自動";
 "Selected display (disconnected)" = "選択したモニタ（未接続）";
 "Create a note on repeated copy" = "連続コピーで付箋を作成";
+"Post a desktop note" = "付箋を貼る";
+"Copy the selected text to the clipboard and post it as a desktop note." = "選択したテキストをクリップボードにコピーして、付箋にします。";
+"The desktop note shortcut is unavailable. Choose a different shortcut." = "付箋のショートカットを使用できません。別のキーの組み合わせを選んでください。";
 "Copy the same text three times within five seconds in another app." = "外部アプリで同じテキストを5秒以内に3回連続でコピーします。";
 "Plain Text" = "プレーンテキスト";
 "Markdown" = "Markdown";

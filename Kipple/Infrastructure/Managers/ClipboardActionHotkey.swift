@@ -3,7 +3,18 @@ import Carbon
 import Combine
 
 @MainActor
-final class TextComparisonHotkey: ObservableObject {
+final class ClipboardActionHotkey: ObservableObject {
+    enum Action: String {
+        case textComparison, desktopNote
+
+        var signature: OSType {
+            switch self {
+            case .textComparison: 0x4B504446 // KPDF
+            case .desktopNote: 0x4B504E54 // KPNT
+            }
+        }
+    }
+
     struct Shortcut: Equatable {
         let keyCode: UInt16
         let modifiers: NSEvent.ModifierFlags
@@ -11,29 +22,34 @@ final class TextComparisonHotkey: ObservableObject {
         static let disabled = Shortcut(keyCode: 0, modifiers: [])
     }
 
-    enum ConfigurationError {
+    enum ConfigurationError: Equatable {
         case modifierRequired, unavailable
     }
 
-    static let shared = TextComparisonHotkey()
+    static let comparison = ClipboardActionHotkey(action: .textComparison)
+    static let desktopNote = ClipboardActionHotkey(action: .desktopNote)
 
     @Published private(set) var shortcut: Shortcut
     @Published private(set) var registrationFailed = false
     var onTrigger: (() -> Void)?
 
-    private static let keyCodeKey = "textComparisonHotkeyKeyCode"
-    private static let modifiersKey = "textComparisonHotkeyModifierFlags"
-    private static let signature: OSType = 0x4B504446 // KPDF
-    private let defaults = UserDefaults.standard
+    private let action: Action
+    private let keyCodeKey: String
+    private let modifiersKey: String
+    private let defaults: UserDefaults
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
     private var identifier: UInt32 = 0
     private var suspended = false
     private var observers: [NSObjectProtocol] = []
 
-    private init() {
-        let keyCode = UInt16(exactly: defaults.integer(forKey: Self.keyCodeKey)) ?? 0
-        let modifiers = NSEvent.ModifierFlags(rawValue: UInt(clamping: defaults.integer(forKey: Self.modifiersKey)))
+    init(action: Action, defaults: UserDefaults = .standard) {
+        self.action = action
+        self.defaults = defaults
+        keyCodeKey = "\(action.rawValue)HotkeyKeyCode"
+        modifiersKey = "\(action.rawValue)HotkeyModifierFlags"
+        let keyCode = UInt16(exactly: defaults.integer(forKey: keyCodeKey)) ?? 0
+        let modifiers = NSEvent.ModifierFlags(rawValue: UInt(clamping: defaults.integer(forKey: modifiersKey)))
         shortcut = modifiers.isEmpty ? .disabled : Shortcut(keyCode: keyCode, modifiers: modifiers)
         observe("SuspendGlobalHotkeyCapture") {
             $0.suspended = true
@@ -60,14 +76,18 @@ final class TextComparisonHotkey: ObservableObject {
             guard candidate == shortcut && hotKey != nil || register(candidate) else { return .unavailable }
         }
         shortcut = candidate
-        defaults.set(Int(candidate.keyCode), forKey: Self.keyCodeKey)
-        defaults.set(Int(candidate.modifiers.rawValue), forKey: Self.modifiersKey)
+        defaults.set(Int(candidate.keyCode), forKey: keyCodeKey)
+        defaults.set(Int(candidate.modifiers.rawValue), forKey: modifiersKey)
         registrationFailed = false
         if suspended { unregister() }
         return nil
     }
 
-    func uses(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
+    static func reserves(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
+        comparison.uses(keyCode: keyCode, modifiers: modifiers) || desktopNote.uses(keyCode: keyCode, modifiers: modifiers)
+    }
+
+    private func uses(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
         shortcut != .disabled && shortcut == Shortcut(keyCode: keyCode, modifiers: modifiers)
     }
 
@@ -80,10 +100,12 @@ final class TextComparisonHotkey: ObservableObject {
         let open = main.getHotkey()
         let capture = TextCaptureHotkeyManager.shared.currentHotkey
         let paste = PlainTextPasteHotkey.shared.shortcut
+        let other = action == .textComparison ? Self.desktopNote : Self.comparison
         let used = [
             main.getEnabled() ? Shortcut(keyCode: open.keyCode, modifiers: open.modifiers) : nil,
             capture.map { Shortcut(keyCode: $0.keyCode, modifiers: $0.modifiers) },
-            Shortcut(keyCode: paste.keyCode, modifiers: paste.modifiers)
+            Shortcut(keyCode: paste.keyCode, modifiers: paste.modifiers),
+            other.shortcut
         ]
         return used.contains(candidate)
     }
@@ -98,7 +120,7 @@ final class TextComparisonHotkey: ObservableObject {
         let nextID = identifier &+ 1
         var registration: EventHotKeyRef?
         let status = RegisterEventHotKey(
-            UInt32(shortcut.keyCode), carbonModifiers, EventHotKeyID(signature: Self.signature, id: nextID),
+            UInt32(shortcut.keyCode), carbonModifiers, EventHotKeyID(signature: action.signature, id: nextID),
             GetEventDispatcherTarget(), UInt32(kEventHotKeyExclusive), &registration
         )
         guard status == noErr, let registration else { return false }
@@ -121,8 +143,8 @@ final class TextComparisonHotkey: ObservableObject {
             )
             guard status == noErr else { return status }
             return MainActor.assumeIsolated {
-                let hotkey = Unmanaged<TextComparisonHotkey>.fromOpaque(context).takeUnretainedValue()
-                guard id.signature == TextComparisonHotkey.signature, id.id == hotkey.identifier,
+                let hotkey = Unmanaged<ClipboardActionHotkey>.fromOpaque(context).takeUnretainedValue()
+                guard id.signature == hotkey.action.signature, id.id == hotkey.identifier,
                       hotkey.hotKey != nil, !hotkey.suspended else { return OSStatus(eventNotHandledErr) }
                 hotkey.onTrigger?()
                 return noErr
@@ -133,7 +155,7 @@ final class TextComparisonHotkey: ObservableObject {
         ) == noErr
     }
 
-    private func observe(_ name: String, action: @escaping @MainActor (TextComparisonHotkey) -> Void) {
+    private func observe(_ name: String, action: @escaping @MainActor (ClipboardActionHotkey) -> Void) {
         observers.append(NotificationCenter.default.addObserver(
             forName: Notification.Name(name), object: nil, queue: .main
         ) { [weak self] _ in
