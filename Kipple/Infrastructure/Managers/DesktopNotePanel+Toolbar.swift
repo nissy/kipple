@@ -18,7 +18,7 @@ extension DesktopNotePanel {
             colorStrip.leftAnchor.constraint(equalTo: view.leftAnchor),
             colorStrip.topAnchor.constraint(equalTo: view.topAnchor),
             colorStrip.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            colorStrip.widthAnchor.constraint(equalToConstant: 7)
+            colorStrip.widthAnchor.constraint(equalToConstant: DesktopNoteContent.colorStripWidth)
         ])
     }
 
@@ -42,11 +42,13 @@ extension DesktopNotePanel {
         paletteButton = palette
         let format = noteContentController.makeButton(
             "chevron.left.forwardslash.chevron.right",
-            labelKey: "Show Markdown",
+            labelKey: "Toggle Display",
             titleKey: "Toggle Display",
             target: self,
-            action: #selector(toggleDisplayMode)
+            action: #selector(showDisplayModes(_:))
         )
+        format.imagePosition = .imageLeading
+        format.setContentCompressionResistancePriority(.defaultHigh + 1, for: .horizontal)
         displayModeButton = format
         updateDisplayModeButton()
         let close = noteContentController.makeButton(
@@ -102,6 +104,7 @@ extension DesktopNotePanel {
     var minimumToolbarWidth: CGFloat {
         let visible = controls.filter { !$0.isHidden && $0 !== closeButton }
         let buttons = visible.reduce(CGFloat.zero) { width, control in
+            if control === displayModeButton { return width + displayModeButtonWidth }
             let size = control === categoryControl
                 ? MainViewMetrics.HistoryColumns.rowCategoryWidth : KippleButtonMetrics.compactIconSize
             return width + size
@@ -110,13 +113,18 @@ extension DesktopNotePanel {
         return HistoryItemPreviewContent.contentPadding + buttons + spacing + Self.spaceForCloseButton
     }
 
+    private var displayModeButtonWidth: CGFloat {
+        max(KippleButtonMetrics.compactIconSize, ceil(displayModeButton?.intrinsicContentSize.width ?? 0))
+    }
+
     func updateControlLabels() {
         let includesEdit = editButton?.isHidden == false
         let baseWidth: CGFloat = categoryControl == nil ? 250 : 320
         let editSpace = includesEdit ? Self.toolbarItemSpace : 0
         let imageSpace = includesEdit && !noteContentController.remoteImagesButton.isHidden ? Self.toolbarItemSpace : 0
-        let showsTitle = frame.width >= baseWidth + editSpace + imageSpace + Self.spaceForCloseButton
-        for button in [copyButton, editButton, paletteButton, displayModeButton] {
+        let extraFormatWidth = displayModeButtonWidth - KippleButtonMetrics.compactIconSize
+        let showsTitle = frame.width >= baseWidth + editSpace + imageSpace + extraFormatWidth + Self.spaceForCloseButton
+        for button in [copyButton, editButton, paletteButton] {
             button?.imagePosition = showsTitle ? .imageLeading : .imageOnly
         }
         if let categoryControl, categoryControl.rootView.showsTitle != showsTitle {
@@ -173,27 +181,52 @@ extension DesktopNotePanel {
         return image
     }
 
-    @objc private func toggleDisplayMode() {
+    @objc private func showDisplayModes(_ sender: NSButton) {
+        makeDisplayModeMenu().popUp(positioning: nil, at: NSPoint(x: sender.bounds.minX, y: sender.bounds.maxY), in: sender)
+    }
+
+    func makeDisplayModeMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let content = noteContentController.hostingController.rootView
+        let checked = editor == nil ? content.displayedMode : displayMode
+        var modes = DesktopNoteDisplayMode.menuFormats
+        if let checked, (checked.richFormats?.count ?? 0) > 1 {
+            modes.append(checked)
+        } else if let combined = content.combinedRichMode {
+            modes.append(combined)
+        }
+        for mode in modes {
+            let title = mode == .plainText ? AppSettings.shared.localizedString("Plain Text") : mode.label
+            let item = NSMenuItem(title: title, action: #selector(changeDisplayMode(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = mode
+            item.state = checked == mode ? .on : .off
+            item.isEnabled = !isSaving && content.supports(mode)
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func changeDisplayMode(_ sender: NSMenuItem) {
+        let content = noteContentController.hostingController.rootView
+        guard !isSaving, let mode = sender.representedObject as? DesktopNoteDisplayMode,
+              mode != displayMode, content.supports(mode) else { return }
         if editor != nil {
-            changeDisplayModeAfterSave = true
+            displayModeAfterSave = mode
             saveEditing()
             return
         }
-        flipDisplayMode()
-        reloadPreview(for: noteContentController.hostingController.rootView.item)
+        displayMode = mode
+        reloadPreview(for: content.item)
     }
 
-    func flipDisplayMode() {
-        displayMode = displayMode == .plainText ? .markdown : .plainText
-        updateDisplayModeButton()
-    }
-
-    private func updateDisplayModeButton() {
-        let isMarkdown = displayMode == .markdown
-        let label = AppSettings.shared.localizedString(isMarkdown ? "Show Plain Text" : "Show Markdown")
-        displayModeButton?.contentTintColor = isMarkdown ? .controlAccentColor : .secondaryLabelColor
-        displayModeButton?.toolTip = label
-        displayModeButton?.setAccessibilityLabel(label)
+    func updateDisplayModeButton() {
+        guard let displayModeButton else { return }
+        let mode = noteContentController.hostingController.rootView.displayedMode
+        displayModeButton.title = mode.label
+        displayModeButton.contentTintColor = mode == .plainText ? .secondaryLabelColor : .controlAccentColor
+        displayModeButton.setAccessibilityValue(mode.label)
     }
 
     @objc private func showColors(_ sender: NSButton) {

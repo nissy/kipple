@@ -18,9 +18,6 @@ final class AppSettings: ObservableObject {
     @AppStorage("editorSectionHeight") var editorSectionHeight: Double = 250
     @AppStorage("historySectionHeight") var historySectionHeight: Double = 300
 
-    @AppStorage(Keys.desktopNoteDefaultDisplayMode)
-    private var storedDesktopNoteDisplayMode = DesktopNoteDisplayMode.plainText
-
     @AppStorage(Keys.desktopNoteDisplayID) var desktopNoteDisplayID = ""
 
     @AppStorage(Keys.desktopNoteOnRepeatedCopy) var desktopNoteOnRepeatedCopy = true {
@@ -29,20 +26,6 @@ final class AppSettings: ObservableObject {
         }
     }
     private(set) var desktopNoteRepeatedCopySettingRevision: UInt64 = 0
-
-    var desktopNoteDefaultDisplayMode: DesktopNoteDisplayMode {
-        get { storedDesktopNoteDisplayMode }
-        set {
-            guard newValue != storedDesktopNoteDisplayMode else { return }
-            objectWillChange.send()
-            storedDesktopNoteDisplayMode = newValue
-        }
-    }
-
-    enum DesktopNoteDisplayMode: String {
-        case plainText
-        case markdown
-    }
 
     // Editor Settings
     @AppStorage("editorPosition") private var storedEditorPosition: String = "disabled"
@@ -208,7 +191,6 @@ final class AppSettings: ObservableObject {
         static let windowAnimation = "windowAnimation"
         static let editorSectionHeight = "editorSectionHeight"
         static let historySectionHeight = "historySectionHeight"
-        static let desktopNoteDefaultDisplayMode = "desktopNoteDefaultDisplayMode"
         static let desktopNoteDisplayID = "desktopNoteDisplayID"
         static let desktopNoteOnRepeatedCopy = "desktopNoteOnRepeatedCopy"
         static let editorPosition = "editorPosition"

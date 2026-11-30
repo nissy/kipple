@@ -23,7 +23,12 @@ final class DesktopNotePanel: NSPanel {
     var displayModeButton: NSButton?
     var controls: [NSView] = []
     var closeButton: NSButton?
-    var displayMode: AppSettings.DesktopNoteDisplayMode
+    var displayMode: DesktopNoteDisplayMode? {
+        didSet {
+            if let displayMode, displayMode != oldValue { onDisplayModeChange?(displayMode) }
+        }
+    }
+    var onDisplayModeChange: ((DesktopNoteDisplayMode) -> Void)?
     var selectedColor = DesktopNoteColor.none {
         didSet {
             colorStrip.layer?.backgroundColor = selectedColor.fill?.cgColor
@@ -33,20 +38,20 @@ final class DesktopNotePanel: NSPanel {
     let textHitViews = NSHashTable<DesktopNoteTextHitView>.weakObjects()
     var pointerGesture: PointerGesture?
     var pointerCursor: NSCursor?
-    var pointerLocation: NSPoint?
     var showingContextMenu = false
     var pendingLink: URL?
     var sourceLinkOpenTask: Task<Void, Never>?
     var manualSize: NSSize?
     private var usesSavedFrame = false
-    private var measuredPreviewSize: NSSize?
+    private var measuredPreviewSize: (id: UUID, size: NSSize)?
+    private var preferredPreviewWidth: (id: UUID, width: CGFloat)?
     private var liveResizeStartSize: NSSize?
     private var foregroundTask: Task<Void, Never>?
     var editor: DesktopNoteEditor?
     private var previewSizeBeforeEditing: NSSize?
     private(set) var isSaving = false
     private var closeAfterSave = false
-    var changeDisplayModeAfterSave = false
+    var displayModeAfterSave: DesktopNoteDisplayMode?
     weak var sourceRegion: NSView?
     weak var sourceLinkRegion: NSView?
     var onPlacementChange: (() -> Void)?
@@ -63,7 +68,7 @@ final class DesktopNotePanel: NSPanel {
     init(
         item: ClipItem,
         screenFrame: NSRect,
-        displayMode: AppSettings.DesktopNoteDisplayMode = .plainText,
+        displayMode: DesktopNoteDisplayMode? = nil,
         onSave: ((String?, String?, Bool) async throws -> Void)? = nil,
         onChangeCategory: ((ClipCategoryChange) async throws -> Void)? = nil,
         copyLink: @escaping (String) -> Void = { ModernClipboardServiceAdapter.shared.writeToClipboardOnly($0) },
@@ -75,7 +80,7 @@ final class DesktopNotePanel: NSPanel {
         var content = DesktopNoteContent(item: item, displayMode: displayMode, copyLink: copyLink)
         let size = content.estimatedWindowSize(in: screenFrame, minimumWidth: Self.minimumResizeWidth)
         initialScreenFrame = screenFrame
-        self.displayMode = displayMode
+        self.displayMode = displayMode ?? (content.formattingRequest == nil ? content.displayedMode : nil)
         self.onSave = onSave
         self.onChangeCategory = onChangeCategory
         self.copyItem = copyItem
@@ -95,18 +100,7 @@ final class DesktopNotePanel: NSPanel {
         level = Self.desktopLevel
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         title = HistoryItemPreviewContent.nonempty(item.title) ?? ""
-        content.openURL = OpenURLAction { [weak self] url in
-            guard let self else { return .discarded }
-            // Textual can request a link on mouse down. Open it only after a click completes.
-            if case .select(_, _, let anchor) = self.pointerGesture {
-                if anchor == nil { self.pendingLink = url }
-            } else {
-                self.openLink(url)
-            }
-            return .handled
-        }
-        content.onDocumentHeightChange = { [weak self] height, id in self?.fitRenderedDocument(id: id, height: height) }
-        content.onBlockWidthChange = { [weak self] width, id in self?.fitRenderedDocument(id: id, minimumWidth: width) }
+        configurePreviewCallbacks(for: &content)
         noteContentController.setContent(content)
         contentViewController = noteContentController
         configureNativeFrame()
@@ -132,7 +126,7 @@ final class DesktopNotePanel: NSPanel {
         let previous = noteContentController.hostingController.rootView.item
         let headerChanged = item.title != previous.title || item.sourceApp != previous.sourceApp ||
             item.windowTitle != previous.windowTitle || item.metadata?.sourceWebURL != previous.metadata?.sourceWebURL
-        guard item.content != previous.content || headerChanged else { return }
+        guard item.content != previous.content || item.richText != previous.richText || headerChanged else { return }
         reloadPreview(for: item, headerChanged: headerChanged)
     }
 
@@ -150,17 +144,18 @@ final class DesktopNotePanel: NSPanel {
 
     func reloadPreview(for item: ClipItem, headerChanged: Bool = false, restoringSize: NSSize? = nil) {
         let previous = noteContentController.hostingController.rootView
-        if item.metadata?.sourceWebURL != previous.item.metadata?.sourceWebURL { cancelSourceLinkOpen() }
+        let sameSourceURL = item.metadata?.sourceWebURL == previous.item.metadata?.sourceWebURL
+        if !sameSourceURL { cancelSourceLinkOpen() }
         var content = DesktopNoteContent(item: item, displayMode: displayMode, copyLink: previous.copyLink)
         content.showsBody = editor == nil
-        content.openURL = previous.openURL
-        content.onDocumentHeightChange = previous.onDocumentHeightChange
-        content.onBlockWidthChange = previous.onBlockWidthChange
-        content.allowsRemoteImages = item.content == previous.item.content && previous.allowsRemoteImages
+        configurePreviewCallbacks(for: &content)
+        content.allowsRemoteImages = sameSourceURL && item.content == previous.item.content && previous.allowsRemoteImages
         if restoringSize == nil { usesSavedFrame = false }
         measuredPreviewSize = nil
         title = HistoryItemPreviewContent.nonempty(item.title) ?? ""
         noteContentController.setContent(content)
+        resolveInitialDisplayMode()
+        updateDisplayModeButton()
         updateResizeLimits()
         updateControlLabels()
         if headerChanged {
@@ -178,26 +173,20 @@ final class DesktopNotePanel: NSPanel {
         }
     }
 
-    private func fitRenderedDocument(id: UUID, height: CGFloat? = nil, minimumWidth: CGFloat? = nil) {
-        let width = frame.width
-        // Resize after the SwiftUI layout transaction has completed.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, isVisible, editor == nil, manualSize == nil,
-                  liveResizeStartSize == nil, !inLiveResize else { return }
-            let content = noteContentController.hostingController.rootView
-            guard content.measurementID == id else { return }
-            let previousFrame = frame
-            var size = previousFrame.size
-            if let height, frame.width == width {
-                size.height = ceil(content.headerHeight(at: width) + height) + DesktopNoteContent.controlsHeight
-                measuredPreviewSize = size
+    private func configurePreviewCallbacks(for content: inout DesktopNoteContent) {
+        content.openURL = OpenURLAction { [weak self] url in
+            guard let self else { return .discarded }
+            // Body links open only after a click completes.
+            if case .select(_, _, let anchor) = self.pointerGesture {
+                if anchor == nil { self.pendingLink = url }
+            } else {
+                self.openLink(url)
             }
-            guard !usesSavedFrame else { return }
-            if let minimumWidth, minimumWidth > size.width {
-                size.width = max(size.width, min(DesktopNoteContent.maximumAutomaticWidth, ceil(minimumWidth)))
-            }
-            resizeAutomatically(to: size)
-            if frame != previousFrame { onPlacementChange?() }
+            return .handled
+        }
+        content.onDocumentLayout = { [weak self] layout, id in self?.fitRenderedDocument(layout, id: id) }
+        content.onHTMLValidation = { [weak self] index, isVisible, id in
+            self?.noteContentController.validateHTML(at: index, isVisible: isVisible, id: id)
         }
     }
 
@@ -240,6 +229,9 @@ final class DesktopNotePanel: NSPanel {
             Self.refreshPointerCursorAfterTracking()
         case .keyDown:
             if handleNoteShortcut(event) { return }
+            let modifiers = event.modifierFlags.intersection([.command, .shift, .control, .option])
+            if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "c",
+               noteContentController.focusedWebView?.copyPageSelection() == true { return }
             if editor == nil, firstResponder !== self { noteContentController.selectionMayExist = true }
         default:
             break
@@ -317,6 +309,7 @@ final class DesktopNotePanel: NSPanel {
         editButton?.isHidden = true
         editorToolsButton?.isHidden = false
         editor.install(in: noteContentController.view, headerHeight: content.headerHeight(at: frame.width))
+        updateDisplayModeButton()
         updateResizeLimits()
         updateControlLabels()
         resize(to: frame.size)
@@ -361,7 +354,7 @@ final class DesktopNotePanel: NSPanel {
             } catch {
                 isSaving = false
                 closeAfterSave = false
-                changeDisplayModeAfterSave = false
+                displayModeAfterSave = nil
                 editor.setSaving(false)
                 editor.showSaveError(error)
                 updateResizeLimits()
@@ -372,7 +365,7 @@ final class DesktopNotePanel: NSPanel {
 
     private func finishEditing(keepingPreviewSize: Bool) {
         guard let editor else { return }
-        let size = keepingPreviewSize && !changeDisplayModeAfterSave ? previewSizeBeforeEditing : nil
+        let size = keepingPreviewSize && displayModeAfterSave == nil ? previewSizeBeforeEditing : nil
         self.editor = nil
         copyButton?.isEnabled = true
         editButton?.isHidden = false
@@ -380,15 +373,26 @@ final class DesktopNotePanel: NSPanel {
         editorToolsButton?.isHidden = true
         makeFirstResponder(nil)
         editor.view.removeFromSuperview()
-        if changeDisplayModeAfterSave {
-            changeDisplayModeAfterSave = false
-            flipDisplayMode()
+        if let displayModeAfterSave {
+            displayMode = displayModeAfterSave
+            self.displayModeAfterSave = nil
         }
         reloadPreview(for: noteContentController.hostingController.rootView.item, restoringSize: size)
         if closeAfterSave {
             closeAfterSave = false
             close()
         }
+    }
+
+    func didLoadOriginalFormatting() {
+        resolveInitialDisplayMode()
+        updateDisplayModeButton()
+        updateResizeLimits()
+        if frame.width < minSize.width {
+            resize(to: frame.size)
+            onPlacementChange?()
+        }
+        updateControlLabels()
     }
 
     func didLoadRemoteImages() {
@@ -405,6 +409,44 @@ final class DesktopNotePanel: NSPanel {
 }
 
 extension DesktopNotePanel {
+    private func fitRenderedDocument(_ layout: DesktopNotePreviewLayout, id: UUID) {
+        // Window changes must wait until the preview's layout transaction finishes.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, isVisible, editor == nil, manualSize == nil,
+                  liveResizeStartSize == nil, !inLiveResize else { return }
+            let content = noteContentController.hostingController.rootView
+            guard content.measurementID == id else { return }
+            let previousFrame = frame
+            if !usesSavedFrame, let width = layout.preferredWidth {
+                let screenWidth = availableFrame.width
+                let fitted = content.fittedWidth(forBodyWidth: width, minimum: minSize.width, screenWidth: screenWidth)
+                let previousWidth = preferredPreviewWidth?.id == id ? (preferredPreviewWidth?.width ?? 0) : 0
+                let target = min(screenWidth, max(previousWidth, fitted))
+                preferredPreviewWidth = (id, target)
+                if target != frame.width {
+                    resizeAutomatically(to: NSSize(width: target, height: frame.height))
+                    if frame != previousFrame {
+                        onPlacementChange?()
+                        // The old height used different wrapping. Wait for layout at the new width.
+                        return
+                    }
+                }
+            }
+            guard let height = layout.height, abs(layout.width - frame.width) <= 1 else { return }
+            let fittedHeight = ceil(content.headerHeight(at: frame.width) + height) + DesktopNoteContent.controlsHeight
+            let size = NSSize(width: frame.width, height: fittedHeight)
+            measuredPreviewSize = (id, size)
+            guard !usesSavedFrame else { return }
+            resizeAutomatically(to: size)
+            if frame != previousFrame { onPlacementChange?() }
+        }
+    }
+
+    private func resolveInitialDisplayMode() {
+        guard displayMode == nil, editor == nil, !noteContentController.isResolvingDisplayMode else { return }
+        displayMode = noteContentController.hostingController.rootView.displayedMode
+    }
+
     private func configureNativeFrame() {
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
@@ -429,10 +471,11 @@ extension DesktopNotePanel {
     }
 
     func growToFitAfterMoving() {
-        guard editor == nil, manualSize == nil, let size = measuredPreviewSize,
-              size.width == frame.width, size.height > frame.height else { return }
+        let id = noteContentController.hostingController.rootView.measurementID
+        guard editor == nil, manualSize == nil, let measurement = measuredPreviewSize, measurement.id == id,
+              measurement.size.width == frame.width, measurement.size.height > frame.height else { return }
         let previousHeight = frame.height
-        resizeAutomatically(to: size)
+        resizeAutomatically(to: measurement.size)
         if frame.height > previousHeight { usesSavedFrame = false }
     }
 

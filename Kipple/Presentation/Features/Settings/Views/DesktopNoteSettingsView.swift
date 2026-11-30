@@ -7,15 +7,6 @@ struct DesktopNoteSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: SettingsLayoutMetrics.rowVerticalSpacing) {
-            SettingsRow(label: "Default display format") {
-                Picker("Default display format", selection: $appSettings.desktopNoteDefaultDisplayMode) {
-                    Text("Plain Text").tag(AppSettings.DesktopNoteDisplayMode.plainText)
-                    Text("Markdown").tag(AppSettings.DesktopNoteDisplayMode.markdown)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 205)
-            }
             SettingsRow(label: "Note creation display") {
                 Picker("Note creation display", selection: $appSettings.desktopNoteDisplayID) {
                     Text("Automatic display").tag("")

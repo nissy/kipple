@@ -51,6 +51,7 @@ struct DesktopNotePlacement: Codable {
 @MainActor
 final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDelegate {
     static let shared = DesktopNoteWindowCoordinator(defaults: .standard)
+    private static let displayModesKey = "desktopNoteDisplayModes"
 
     @Published private var notes: [UUID: DesktopNotePanel] = [:]
     private var closingNotes: [UUID: Task<Void, Never>] = [:]
@@ -58,6 +59,7 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
     private let defaults: UserDefaults?
     private let playRepeatedCopySound: () -> Void
     private var placements: [UUID: DesktopNotePlacement]
+    private var displayModes: [UUID: DesktopNoteDisplayMode]
     private var isTerminating = false
     private var historyObservation: AnyCancellable?
     private var repeatedCopyObservation: AnyCancellable?
@@ -77,6 +79,9 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
         self.defaults = defaults
         self.playRepeatedCopySound = playRepeatedCopySound
         placements = defaults.map { DesktopNotePlacement.load(from: $0) } ?? [:]
+        displayModes = defaults?.data(forKey: Self.displayModesKey).flatMap {
+            try? JSONDecoder().decode([UUID: DesktopNoteDisplayMode].self, from: $0)
+        } ?? [:]
         super.init()
         historyObservation = adapter.$history.sink { [weak self] history in
             self?.updateOpenNotes(from: history)
@@ -178,7 +183,7 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
         let note = DesktopNotePanel(
             item: item,
             screenFrame: screen.visibleFrame,
-            displayMode: AppSettings.shared.desktopNoteDefaultDisplayMode,
+            displayMode: displayModes[id],
             onSave: { [adapter] title, text, allowsRemovingRichText in
                 try await adapter.updateDetails(
                     itemID: id, title: title, content: text, categoryChanges: [:],
@@ -192,6 +197,8 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
             copyItem: adapter.recopyFromHistory
         )
         note.delegate = self
+        note.onDisplayModeChange = { [weak self] mode in self?.saveDisplayMode(mode, for: id) }
+        if let mode = note.displayMode { saveDisplayMode(mode, for: id) }
         if let placement {
             note.restorePlacement(placement, in: screen.visibleFrame)
         } else {
@@ -227,6 +234,14 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
 
     private func savePlacements() {
         if let defaults { DesktopNotePlacement.save(placements, to: defaults) }
+    }
+
+    private func saveDisplayMode(_ mode: DesktopNoteDisplayMode, for id: UUID) {
+        guard displayModes[id] != mode else { return }
+        displayModes[id] = mode
+        if let defaults, let data = try? JSONEncoder().encode(displayModes) {
+            defaults.set(data, forKey: Self.displayModesKey)
+        }
     }
 
     private func screen(for frame: CGRect) -> NSScreen? {

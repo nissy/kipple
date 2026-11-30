@@ -59,11 +59,6 @@ extension DesktopNotePanel {
     func handlePointerTracking(_ event: NSEvent) {
         defer { Self.refreshPointerCursorAfterTracking() }
         let location = event.type == .mouseMoved ? event.locationInWindow : mouseLocationOutsideOfEventStream
-        if displayMode == .markdown, let pointerLocation, isPoint(pointerLocation, in: sourceLinkRegion),
-           !isPoint(location, in: sourceLinkRegion), NSCursor.current === NSCursor.pointingHand {
-            // Textual should not inherit the cursor from the separately hosted source link.
-            setPointerCursor(.iBeam)
-        }
         super.sendEvent(event)
         if event.type == .mouseExited, event.trackingArea?.owner as AnyObject? === self {
             if case .move = pointerGesture { return }
@@ -102,18 +97,17 @@ extension DesktopNotePanel {
         return .move(start: point, didDrag: false)
     }
 
-    private func updatePointerCursor(at point: NSPoint, useNativeMarkdownCursor: Bool = true) {
+    private func updatePointerCursor(at point: NSPoint) {
         guard !showingContextMenu else { return }
-        pointerLocation = point
         switch pointerGesture {
         case .move: setPointerCursor(Self.moveCursor)
         case .select: setPointerCursor(.iBeam)
         case .sourceLink: setPointerCursor(.pointingHand)
-        case nil: setPointerCursor(hoverCursor(at: point, useNativeMarkdownCursor: useNativeMarkdownCursor))
+        case nil: setPointerCursor(hoverCursor(at: point))
         }
     }
 
-    private func hoverCursor(at point: NSPoint, useNativeMarkdownCursor: Bool) -> NSCursor? {
+    private func hoverCursor(at point: NSPoint) -> NSCursor? {
         guard NSRect(origin: .zero, size: frame.size).contains(point) else { return nil }
         if isPoint(point, in: sourceLinkRegion) { return .pointingHand }
         if isPoint(point, in: editor?.titleField) { return .iBeam }
@@ -124,12 +118,7 @@ extension DesktopNotePanel {
         switch initialPointerGesture(at: point) {
         case .move: return Self.moveCursor
         case .select(_, _, .some): return .iBeam
-        case .select:
-            if useNativeMarkdownCursor, editor == nil, displayMode == .markdown, !isPoint(point, in: sourceRegion),
-               NSCursor.current === NSCursor.pointingHand {
-                return .pointingHand
-            }
-            return .iBeam
+        case .select: return noteContentController.webLink(at: point) == nil ? .iBeam : .pointingHand
         case .sourceLink: return .pointingHand
         case nil: break
         }
@@ -180,7 +169,6 @@ extension DesktopNotePanel {
     }
 
     func clearPointerCursor() {
-        pointerLocation = nil
         setPointerCursor(nil)
     }
 
@@ -227,7 +215,7 @@ extension DesktopNotePanel {
             return
         }
         guard note.pointerGesture == nil else { return }
-        note.updatePointerCursor(at: point, useNativeMarkdownCursor: note.pointerLocation == point)
+        note.updatePointerCursor(at: point)
     }
 
     static func refreshPointerCursorAfterTracking() {
@@ -253,6 +241,7 @@ extension DesktopNotePanel {
         // Handle a press in the link's icon or spacing without starting native button tracking.
         if case .sourceLink = pointerGesture { return true }
         if case .select(_, _, let anchor) = pointerGesture {
+            if anchor == nil { pendingLink = noteContentController.webLink(at: point) }
             if event.clickCount > 1 || event.modifierFlags.contains(.shift) {
                 noteContentController.selectionMayExist = true
             }

@@ -43,7 +43,6 @@
 "Copy URL" = "URLをコピー";
 "Search with Google" = "Googleで検索";
 "Desktop Notes" = "デスクトップ付箋";
-"Default display format" = "既定の表示形式";
 "Note creation display" = "作成先のモニタ";
 "Automatic display" = "自動";
 "Selected display (disconnected)" = "選択したモニタ（未接続）";
@@ -54,8 +53,6 @@
 "Copy the same text three times within five seconds in another app." = "外部アプリで同じテキストを5秒以内に3回連続でコピーします。";
 "Plain Text" = "プレーンテキスト";
 "Markdown" = "Markdown";
-"Show Plain Text" = "プレーンテキストで表示";
-"Show Markdown" = "Markdownで表示";
 "No Note Color" = "色なし";
 "Yellow Note Color" = "黄色";
 "Orange Note Color" = "オレンジ";

@@ -66,14 +66,16 @@ final class DesktopNotePointerTests: XCTestCase {
     func testDraggingFromBesideTextSelectsThePreviewWithoutMovingTheNote() async throws {
         let previousCursor = NSCursor.current
         defer { previousCursor.set() }
-        for mode in [AppSettings.DesktopNoteDisplayMode.plainText, .markdown] {
-            let note = DesktopNotePanel(item: ClipItem(content: "Select this text"), screenFrame: screenFrame, displayMode: mode)
+        for mode in [DesktopNoteDisplayMode.plainText, .markdown] {
+            let source = mode == .markdown ? "**Select this text**" : "Select this text"
+            let note = DesktopNotePanel(item: ClipItem(content: source), screenFrame: screenFrame, displayMode: mode)
             simulateDesktopNoteLiveResize(note, to: NSSize(width: 300, height: 160))
             note.makeKeyAndOrderFront(nil)
             defer { note.close() }
             let controller = try XCTUnwrap(note.contentViewController as? DesktopNoteContentController)
             controller.view.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(50))
+            let web = mode == .markdown ? try await waitForDesktopNoteWebView(in: note) : nil
+            if web == nil { try await Task.sleep(for: .milliseconds(50)) }
             let row = try XCTUnwrap(textBounds(in: controller.view).first)
             let originalFrame = note.frame
             let end = NSPoint(x: row.midX, y: row.midY)
@@ -87,9 +89,9 @@ final class DesktopNotePointerTests: XCTestCase {
                 let responder = try XCTUnwrap(note.firstResponder)
                 XCTAssertNotIdentical(responder, note)
                 XCTAssertTrue(responder.responds(to: try XCTUnwrap(copy.action)), "\(mode), x: \(x)")
-                if mode == .markdown {
-                    let selection = try XCTUnwrap(responder as? NSUserInterfaceValidations)
-                    XCTAssertTrue(selection.validateUserInterfaceItem(copy))
+                if let web {
+                    for _ in 0..<50 where web.selectedText.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+                    XCTAssertFalse(web.selectedText.isEmpty)
                 }
                 XCTAssertEqual(note.frame, originalFrame)
                 controller.clearSelection()
@@ -145,26 +147,25 @@ final class DesktopNotePointerTests: XCTestCase {
 
     func testClearsPreviewSelectionOnBlankClickAndFocusLoss() async throws {
         let note = DesktopNotePanel(
-            item: ClipItem(content: "Select this Markdown text"), screenFrame: screenFrame, displayMode: .markdown
+            item: ClipItem(content: "Select this **Markdown** text"), screenFrame: screenFrame, displayMode: nil
         )
         simulateDesktopNoteLiveResize(note, to: NSSize(width: 260, height: 160))
         note.makeKeyAndOrderFront(nil)
         defer { note.close() }
         let controller = try XCTUnwrap(note.contentViewController as? DesktopNoteContentController)
         controller.view.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(50))
+        let web = try await waitForDesktopNoteWebView(in: note)
         let initialFrame = note.frame
         let start = try desktopNoteBodyPoint(in: note, x: 27)
         let end = NSPoint(x: 122, y: start.y)
 
-        func selectPreviewText() throws {
+        func selectPreviewText() async throws {
             try sendDesktopNoteMouseGesture(to: note, at: start, draggingTo: end)
-            let copyItem = NSMenuItem(title: "Copy", action: NSSelectorFromString("copy:"), keyEquivalent: "")
-            let selection = try XCTUnwrap(note.firstResponder as? NSUserInterfaceValidations)
-            XCTAssertTrue(selection.validateUserInterfaceItem(copyItem))
+            for _ in 0..<50 where web.selectedText.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertFalse(web.selectedText.isEmpty)
         }
 
-        try selectPreviewText()
+        try await selectPreviewText()
         let blank = NSPoint(x: 195, y: 80)
         note.sendEvent(try desktopNoteMouseEvent(.leftMouseDown, at: blank, for: note))
         note.sendEvent(try desktopNoteMouseEvent(.leftMouseUp, at: blank, for: note))
@@ -175,7 +176,7 @@ final class DesktopNotePointerTests: XCTestCase {
 
         controller.view.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(50))
-        try selectPreviewText()
+        try await selectPreviewText()
         let otherWindow = NSWindow(contentRect: initialFrame, styleMask: [.titled], backing: .buffered, defer: false)
         otherWindow.isReleasedWhenClosed = false
         defer { otherWindow.close() }
@@ -264,14 +265,14 @@ final class DesktopNotePointerTests: XCTestCase {
 
     func testMarkdownContextMenuDoesNotSelectTextAtTextOrMargins() async throws {
         let note = DesktopNotePanel(
-            item: ClipItem(content: "Select this Markdown text"), screenFrame: screenFrame, displayMode: .markdown
+            item: ClipItem(content: "Select this **Markdown** text"), screenFrame: screenFrame, displayMode: nil
         )
         simulateDesktopNoteLiveResize(note, to: NSSize(width: 300, height: 160))
         note.orderFrontRegardless()
         defer { note.close() }
         let view = try XCTUnwrap(note.contentView)
         view.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(50))
+        _ = try await waitForDesktopNoteWebView(in: note)
         let row = try XCTUnwrap(textBounds(in: view).first)
         let responder = note.firstResponder
 
@@ -310,39 +311,45 @@ final class DesktopNotePointerTests: XCTestCase {
     }
 
     func testContextClickOffersExistingPreviewSelectionInBothDisplayModes() async throws {
-        for mode in [AppSettings.DesktopNoteDisplayMode.plainText, .markdown] {
+        for mode in [DesktopNoteDisplayMode.plainText, .markdown] {
             try await verifyContextClickPreservesSelection(in: mode)
         }
     }
 
-    private func verifyContextClickPreservesSelection(in mode: AppSettings.DesktopNoteDisplayMode) async throws {
+    private func verifyContextClickPreservesSelection(in mode: DesktopNoteDisplayMode) async throws {
         let content = "Select this text"
+        let source = mode == .markdown ? "**\(content)**" : content
         var opened: [URL] = []
         let openLink: (URL) -> Void = { opened.append($0) }
         let note = DesktopNotePanel(
-            item: ClipItem(content: content), screenFrame: screenFrame, displayMode: mode, openLink: openLink
+            item: ClipItem(content: source), screenFrame: screenFrame, displayMode: mode, openLink: openLink
         )
         simulateDesktopNoteLiveResize(note, to: NSSize(width: 280, height: 160))
         note.makeKeyAndOrderFront(nil)
         defer { note.close() }
         let view = try XCTUnwrap(note.contentView)
         view.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(50))
+        let web = mode == .markdown ? try await waitForDesktopNoteWebView(in: note) : nil
+        if web == nil { try await Task.sleep(for: .milliseconds(50)) }
         let row = try XCTUnwrap(textBounds(in: view).first)
         let start = NSPoint(x: row.minX + 2, y: row.midY)
         let end = NSPoint(x: row.midX, y: row.midY)
         try sendDesktopNoteMouseGesture(to: note, at: start, draggingTo: end)
+        if let web {
+            for _ in 0..<50 where web.selectedText.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertFalse(web.selectedText.isEmpty)
+        }
         let responder = try XCTUnwrap(note.firstResponder)
         let outsideSelection = NSPoint(x: row.maxX - 2, y: row.midY)
         let clipboard = NSPasteboard.general
-        let original = try XCTUnwrap(PasteboardSnapshot(pasteboard: clipboard, changeCount: clipboard.changeCount))
+        let revision = clipboard.changeCount
+        let original = PasteboardSnapshot(pasteboard: clipboard, changeCount: revision)
         for (type, modifiers): (NSEvent.EventType, NSEvent.ModifierFlags) in [
             (.rightMouseDown, []), (.leftMouseDown, .control)
         ] {
             let click = try desktopNoteMouseEvent(type, at: outsideSelection, for: note, modifiers: modifiers)
             let menu = try XCTUnwrap(note.contextMenu(for: click)?.menu)
-            let copy = try XCTUnwrap(menu.items.first { $0.action == #selector(NSText.copy(_:)) })
-            XCTAssertIdentical(copy.target, responder)
+            try verifyCopyAction(in: menu, web: web, responder: responder)
             XCTAssertIdentical(note.firstResponder, responder)
 
             let searchTitle = AppSettings.shared.localizedString("Search with Google")
@@ -352,15 +359,27 @@ final class DesktopNotePointerTests: XCTestCase {
             menu.performActionForItem(at: search)
             for _ in 0..<50 where opened.count == previousCount { try await Task.sleep(for: .milliseconds(10)) }
             XCTAssertEqual(opened.count, previousCount + 1, "\(mode)")
-            let url = try XCTUnwrap(opened.last)
-            let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first)
-            let selectedText = try XCTUnwrap(query.value)
-            XCTAssertEqual(url.host, "www.google.com")
-            XCTAssertEqual(query.name, "q")
-            XCTAssertFalse(selectedText.isEmpty)
-            XCTAssertTrue(content.hasPrefix(selectedText))
-            XCTAssertNotEqual(selectedText, content)
+            try verifyGoogleSearch(try XCTUnwrap(opened.last), prefixOf: content)
+            verifyClipboardPreserved(clipboard, original: original, revision: revision)
+        }
+    }
+
+    private func verifyClipboardPreserved(_ clipboard: NSPasteboard, original: PasteboardSnapshot?, revision: Int) {
+        if let original {
             XCTAssertEqual(PasteboardSnapshot(pasteboard: clipboard, changeCount: clipboard.changeCount)?.items, original.items)
+        } else {
+            XCTAssertEqual(clipboard.changeCount, revision)
+        }
+    }
+
+    private func verifyCopyAction(in menu: NSMenu, web: DesktopNoteWebView?, responder: NSResponder) throws {
+        let title = AppSettings.shared.localizedString("Copy")
+        let copy = try XCTUnwrap(menu.items.first { $0.title == title })
+        if let web {
+            XCTAssertIdentical(copy.representedObject as? NSView, web)
+        } else {
+            XCTAssertEqual(copy.action, #selector(NSText.copy(_:)))
+            XCTAssertIdentical(copy.target, responder)
         }
     }
 
@@ -368,16 +387,16 @@ final class DesktopNotePointerTests: XCTestCase {
         let previousCursor = NSCursor.current
         defer { previousCursor.set() }
         let note = DesktopNotePanel(
-            item: ClipItem(content: "Ordinary Markdown text", metadata: ClipMetadata(sourceURI: "https://example.com")),
+            item: ClipItem(content: "Ordinary **Markdown** text", metadata: ClipMetadata(sourceURI: "https://example.com")),
             screenFrame: screenFrame,
-            displayMode: .markdown
+            displayMode: nil
         )
         simulateDesktopNoteLiveResize(note, to: NSSize(width: 320, height: 230))
         note.orderFrontRegardless()
         defer { note.close() }
         let view = try XCTUnwrap(note.contentView)
         view.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(50))
+        _ = try await waitForDesktopNoteWebView(in: note)
         let link = try XCTUnwrap(note.sourceLinkRegion)
         let address = link.convert(NSPoint(x: link.bounds.midX, y: link.bounds.midY), to: nil)
         let text = try desktopNoteBodyPoint(in: note, x: 29)
@@ -427,14 +446,14 @@ extension DesktopNotePointerTests {
         let note = DesktopNotePanel(
             item: ClipItem(content: "[Open the example](https://example.com)"),
             screenFrame: screenFrame,
-            displayMode: .markdown,
+            displayMode: nil,
             openLink: openLink
         )
         note.makeKeyAndOrderFront(nil)
         defer { note.close() }
         let contentView = try XCTUnwrap(note.contentView)
         contentView.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(50))
+        _ = try await waitForDesktopNoteWebView(in: note)
         let start = try desktopNoteBodyPoint(in: note, x: 29)
         let origin = note.frame.origin
 
@@ -453,12 +472,12 @@ extension DesktopNotePointerTests {
         let openLink: (URL) -> Void = { opened.append($0) }
         let note = DesktopNotePanel(
             item: ClipItem(content: "[Open the example](https://example.com)"),
-            screenFrame: screenFrame, displayMode: .markdown, openLink: openLink
+            screenFrame: screenFrame, displayMode: nil, openLink: openLink
         )
         note.makeKeyAndOrderFront(nil)
         defer { note.close() }
         note.contentView?.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(50))
+        _ = try await waitForDesktopNoteWebView(in: note)
         let start = try desktopNoteBodyPoint(in: note, x: 29)
         let end = NSPoint(x: start.x + 2, y: start.y)
 
@@ -468,5 +487,17 @@ extension DesktopNotePointerTests {
         opened.removeAll()
         try sendDesktopNoteMouseGesture(to: note, at: start, modifiers: .shift)
         XCTAssertTrue(opened.isEmpty)
+    }
+}
+
+private extension DesktopNotePointerTests {
+    func verifyGoogleSearch(_ url: URL, prefixOf content: String) throws {
+        let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first)
+        let selectedText = try XCTUnwrap(query.value)
+        XCTAssertEqual(url.host, "www.google.com")
+        XCTAssertEqual(query.name, "q")
+        XCTAssertFalse(selectedText.isEmpty)
+        XCTAssertTrue(content.hasPrefix(selectedText))
+        XCTAssertNotEqual(selectedText, content)
     }
 }

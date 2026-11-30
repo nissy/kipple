@@ -43,7 +43,6 @@
 "Copy URL" = "Copy URL";
 "Search with Google" = "Search with Google";
 "Desktop Notes" = "Desktop Notes";
-"Default display format" = "Default display format";
 "Note creation display" = "Create notes on";
 "Automatic display" = "Automatic";
 "Selected display (disconnected)" = "Selected display (disconnected)";
@@ -54,8 +53,6 @@
 "Copy the same text three times within five seconds in another app." = "Copy the same text three times within five seconds in another app.";
 "Plain Text" = "Plain Text";
 "Markdown" = "Markdown";
-"Show Plain Text" = "Show Plain Text";
-"Show Markdown" = "Show Markdown";
 "No Note Color" = "No Color";
 "Yellow Note Color" = "Yellow";
 "Orange Note Color" = "Orange";

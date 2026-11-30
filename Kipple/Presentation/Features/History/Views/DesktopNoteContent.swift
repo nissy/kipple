@@ -1,32 +1,49 @@
 import AppKit
 import Carbon.HIToolbox
 import SwiftUI
-import Textual
+
+struct DesktopNotePreviewLayout: Equatable {
+    var width: CGFloat
+    let height: CGFloat?
+    var preferredWidth: CGFloat?
+
+    func addingHorizontalInset(_ inset: CGFloat) -> Self {
+        Self(width: width + inset, height: height, preferredWidth: preferredWidth.map { $0 + inset })
+    }
+}
 
 struct DesktopNoteContent: View {
     static let controlsHeight: CGFloat = 32
     static let windowBorderInset: CGFloat = 6
+    static let colorStripWidth: CGFloat = 7
     static let headerTopInset: CGFloat = 14
     static let maximumAutomaticWidth: CGFloat = 420
 
     let item: ClipItem
-    let displayMode: AppSettings.DesktopNoteDisplayMode
+    let displayMode: DesktopNoteDisplayMode?
     let copyLink: (String) -> Void
     let historyFont = FontManager.shared.historyFont
+    private let markdown: DesktopNoteMarkdown?
     private let longText: String?
+    var formattedDocument: DesktopNoteFormattedText.Document?
     var showsBody = true
     var selectionRevision = 0
     var allowsRemoteImages = false
     var openURL: OpenURLAction?
-    let measurementID = UUID()
-    var onDocumentHeightChange: ((CGFloat, UUID) -> Void)?
-    var onBlockWidthChange: ((CGFloat, UUID) -> Void)?
+    var measurementID = UUID()
+    var onDocumentLayout: ((DesktopNotePreviewLayout, UUID) -> Void)?
+    var onHTMLValidation: ((Int, Bool, UUID) -> Void)?
 
-    init(item: ClipItem, displayMode: AppSettings.DesktopNoteDisplayMode, copyLink: @escaping (String) -> Void) {
+    init(item: ClipItem, displayMode: DesktopNoteDisplayMode?, copyLink: @escaping (String) -> Void) {
         self.item = item
         self.displayMode = displayMode
         self.copyLink = copyLink
-        longText = DesktopNoteLongText.content(for: item.content, displayMode: displayMode)
+        let forcingMarkdown = displayMode == .markdown
+        markdown = displayMode == nil || forcingMarkdown
+            ? DesktopNoteMarkdown(source: item.content, baseURL: item.metadata?.sourceWebURL, forced: forcingMarkdown)
+            : nil
+        let isLongPlainText = markdown == nil && item.content.utf16.count > DesktopNoteLongText.sizingCharacterLimit
+        longText = isLongPlainText ? item.content : nil
     }
 
     private var sourceApp: String? { HistoryItemPreviewContent.visibleSourceApp(for: item) }
@@ -35,14 +52,49 @@ struct DesktopNoteContent: View {
     private var hasSource: Bool { sourceApp != nil || windowTitle != nil || sourceURL != nil }
     private var hasTitle: Bool { showsBody && HistoryItemPreviewContent.nonempty(item.title) != nil }
 
+    private var richText: ClipboardRichText? {
+        guard let source = item.richText, source.text == item.content, !source.items.isEmpty else { return nil }
+        return source
+    }
+
+    func supports(_ mode: DesktopNoteDisplayMode) -> Bool {
+        guard let formats = mode.richFormats else { return true }
+        guard let richText else { return false }
+        return formats.allSatisfy { format in
+            richText.items.contains { $0[format.pasteboardType.rawValue] != nil }
+        }
+    }
+
+    var combinedRichMode: DesktopNoteDisplayMode? {
+        let formats = Set(richText?.items.compactMap { item in
+            DesktopNoteFormattedText.Format.allCases.first { item[$0.pasteboardType.rawValue] != nil }
+        } ?? [])
+        return formats.count > 1 ? .richText(formats) : nil
+    }
+
+    var formattingRequest: DesktopNoteFormattedText.Request? {
+        guard let source = richText else { return nil }
+        let formats = displayMode?.richFormats
+            ?? (displayMode == nil ? Set(DesktopNoteFormattedText.Format.allCases) : [])
+        guard !formats.isEmpty else { return nil }
+        return .init(source: source, baseURL: sourceURL, font: historyFont, formats: formats)
+    }
+
+    var usesMarkdown: Bool { showsBody && formattedDocument == nil && markdown != nil }
+
+    var displayedMode: DesktopNoteDisplayMode {
+        if showsBody, let formattedDocument { return .richText(formattedDocument.formats) }
+        return usesMarkdown ? .markdown : .plainText
+    }
+
+    var displayedFormat: String { displayedMode.label }
+
     func minimumHeight(at width: CGFloat) -> CGFloat {
         ceil(headerHeight(at: width)) + Self.controlsHeight + 40
     }
 
     var offersRemoteImages: Bool {
-        guard showsBody, displayMode == .markdown, longText == nil, !allowsRemoteImages,
-              let markdown = try? AttributedString(markdown: item.content) else { return false }
-        return markdown.runs.contains { $0.imageURL.map(isRemoteImage) == true }
+        usesMarkdown && !allowsRemoteImages && markdown?.hasRemoteImages == true
     }
 
     var body: some View {
@@ -55,30 +107,8 @@ struct DesktopNoteContent: View {
                         Divider().padding(.horizontal, HistoryItemPreviewContent.contentPadding).padding(.bottom, 8)
                     }
                 }
-            if showsBody, let longText {
-                DesktopNoteLongText(text: longText, font: historyFont) { height in
-                    onDocumentHeightChange?(height, measurementID)
-                }
-                .id(selectionRevision)
-                .padding(.trailing, Self.windowBorderInset)
-            } else if showsBody {
-                ScrollView(.vertical) {
-                    document
-                        .id(selectionRevision)
-                        .modifier(DesktopNoteTextRegions(allowsSelectionMargin: true))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, HistoryItemPreviewContent.contentPadding)
-                        .padding(.bottom, 8)
-                        .background {
-                            Color.clear
-                                .onGeometryChange(for: CGSize.self, of: \.size) { size in
-                                    onDocumentHeightChange?(size.height, measurementID)
-                                }
-                                .id(measurementID)
-                        }
-                }
-                .contentMargins(.trailing, Self.windowBorderInset, for: .scrollIndicators)
-                .scrollIndicators(.visible)
+            if showsBody {
+                previewBody
             } else {
                 Spacer(minLength: 0)
             }
@@ -170,6 +200,13 @@ struct DesktopNoteContent: View {
         NSHostingController(rootView: header).sizeThatFits(in: NSSize(width: width, height: .infinity)).height
     }
 
+    func fittedWidth(forBodyWidth bodyWidth: CGFloat, minimum: CGFloat, screenWidth: CGFloat) -> CGFloat {
+        let maximum = min(Self.maximumAutomaticWidth, screenWidth)
+        let headerWidth = NSHostingController(rootView: header)
+            .sizeThatFits(in: NSSize(width: maximum, height: .infinity)).width
+        return min(screenWidth, max(minimum, min(maximum, ceil(max(headerWidth, bodyWidth)))))
+    }
+
     private func sourceIcon(_ symbol: String) -> some View {
         Image(systemName: symbol)
             .foregroundStyle(.secondary)
@@ -195,31 +232,7 @@ struct DesktopNoteContent: View {
     }
 
     private var sizingText: String {
-        guard displayMode == .markdown, let markdown = try? AttributedString(markdown: item.content) else {
-            return item.content
-        }
-        var block: PresentationIntent?
-        var text = ""
-        for run in markdown.runs {
-            let nextBlock = run.presentationIntent
-            if block != nextBlock, !text.isEmpty {
-                // Estimate a table row across its cells, including space for cell padding.
-                let row = tableRow(in: block)
-                text += row != nil && row == tableRow(in: nextBlock) ? "    " : "\n"
-            }
-            block = nextBlock
-            text.append(contentsOf: markdown[run.range].characters)
-        }
-        return text
-    }
-
-    private func tableRow(in intent: PresentationIntent?) -> Int? {
-        intent?.components.first {
-            switch $0.kind {
-            case .tableHeaderRow, .tableRow: true
-            default: false
-            }
-        }?.identity
+        usesMarkdown ? (markdown?.visibleText ?? item.content) : item.content
     }
 
     private func plainDocument(_ text: String) -> some View {
@@ -231,17 +244,122 @@ struct DesktopNoteContent: View {
     }
 
     @ViewBuilder
-    private var document: some View {
-        switch displayMode {
-        case .plainText:
-            plainDocument(item.content).textSelection(.enabled)
-        case .markdown:
-            DesktopNoteMarkdown(source: item.content, font: Font(historyFont), allowsRemoteImages: allowsRemoteImages) {
-                let paddedWidth = $0 + 2 * HistoryItemPreviewContent.contentPadding
-                onBlockWidthChange?(paddedWidth, measurementID)
+    private var previewBody: some View {
+        if let text = formattedDocument?.nativeText {
+            DesktopNoteLongText(
+                text: text.string,
+                font: historyFont,
+                attributedText: text,
+                measurementID: measurementID
+            ) {
+                reportNativeLayout($0)
             }
-            .id(allowsRemoteImages)
+            .id(selectionRevision)
+            .padding(.trailing, Self.windowBorderInset)
+        } else if let document = formattedDocument {
+            if document.parts.count == 1, case .html(let markup, _) = document.parts[0].content {
+                DesktopNoteWebPreview(
+                    page: .init(markup: markup, baseURL: sourceURL), onLayout: reportWebLayout,
+                    onHTMLValidation: { onHTMLValidation?(0, $0, measurementID) }, measurementID: measurementID
+                )
+                .padding(.leading, Self.colorStripWidth)
+            } else {
+                scrollingBody {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(document.parts.indices, id: \.self) { index in
+                            DesktopNoteFormattedPart(
+                                part: document.parts[index], font: historyFont, baseURL: sourceURL,
+                                measurementID: measurementID, onPreferredWidth: reportPreferredWidth
+                            ) {
+                                onHTMLValidation?(index, $0, measurementID)
+                            }
+                        }
+                    }
+                }
+            }
+        } else if let markdown {
+            DesktopNoteWebPreview(
+                page: .init(markup: markdown.html, baseURL: sourceURL,
+                            markdownFont: historyFont, allowsRemoteImages: allowsRemoteImages),
+                onLayout: reportWebLayout, measurementID: measurementID
+            )
+            .padding(.leading, Self.colorStripWidth)
+        } else if let longText {
+            DesktopNoteLongText(text: longText, font: historyFont, measurementID: measurementID) {
+                reportNativeLayout($0)
+            }
+            .id(selectionRevision)
+            .padding(.trailing, Self.windowBorderInset)
+        } else {
+            scrollingBody {
+                plainDocument(item.content).textSelection(.enabled)
+                    .id(selectionRevision)
+                    .modifier(DesktopNoteTextRegions(allowsSelectionMargin: true))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, HistoryItemPreviewContent.contentPadding)
+                    .padding(.bottom, 8)
+            }
         }
+    }
+
+    private func scrollingBody<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        ScrollView(.vertical) {
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    Color.clear
+                        .onGeometryChange(for: CGSize.self, of: \.size) {
+                            onDocumentLayout?(DesktopNotePreviewLayout(width: $0.width, height: $0.height), measurementID)
+                        }
+                        .id(measurementID)
+                }
+        }
+        .contentMargins(.trailing, Self.windowBorderInset, for: .scrollIndicators)
+        .scrollIndicators(.visible)
+    }
+
+    private func reportNativeLayout(_ layout: DesktopNotePreviewLayout) {
+        onDocumentLayout?(layout.addingHorizontalInset(Self.windowBorderInset), measurementID)
+    }
+
+    private func reportWebLayout(_ layout: DesktopNotePreviewLayout) {
+        onDocumentLayout?(layout.addingHorizontalInset(Self.colorStripWidth), measurementID)
+    }
+
+    private func reportPreferredWidth(_ width: CGFloat) {
+        onDocumentLayout?(DesktopNotePreviewLayout(width: 0, height: nil, preferredWidth: width), measurementID)
+    }
+}
+
+private struct DesktopNoteFormattedPart: View {
+    let part: DesktopNoteFormattedText.Part
+    let font: NSFont
+    let baseURL: URL?
+    let measurementID: UUID
+    let onPreferredWidth: (CGFloat) -> Void
+    let onHTMLValidation: (Bool) -> Void
+    @State private var height: CGFloat = 22
+
+    var body: some View {
+        Group {
+            switch part.content {
+            case .native(let text):
+                DesktopNoteLongText(text: text.string, font: font, attributedText: text, measurementID: measurementID) {
+                    apply($0, inset: 0)
+                }
+            case .html(let markup, _):
+                DesktopNoteWebPreview(page: .init(markup: markup, baseURL: baseURL), onLayout: {
+                    apply($0, inset: DesktopNoteContent.colorStripWidth)
+                }, onHTMLValidation: onHTMLValidation, measurementID: measurementID)
+                .padding(.leading, DesktopNoteContent.colorStripWidth)
+            }
+        }
+        .frame(height: max(1, height))
+    }
+
+    private func apply(_ layout: DesktopNotePreviewLayout, inset: CGFloat) {
+        if let measuredHeight = layout.height { height = ceil(measuredHeight) }
+        if let preferredWidth = layout.preferredWidth { onPreferredWidth(preferredWidth + inset) }
     }
 }
 
@@ -269,121 +387,6 @@ private struct DesktopNoteSourceRegion: NSViewRepresentable {
             }
         }
     }
-}
-
-private struct DesktopNoteMarkdown: View {
-    let source: String
-    let font: Font
-    let allowsRemoteImages: Bool
-    let onBlockWidthChange: (CGFloat) -> Void
-
-    var body: some View {
-        StructuredText(markdown: source)
-            .font(font)
-            .textual.headingStyle(HeadingStyle())
-            .textual.paragraphStyle(ParagraphStyle())
-            .textual.codeBlockStyle(CodeBlockStyle(onWidthChange: onBlockWidthChange))
-            .textual.tableStyle(TableStyle(onWidthChange: onBlockWidthChange))
-            .textual.tableCellStyle(TableCellStyle())
-            .textual.overflowMode(.scroll)
-            .textual.textSelection(.enabled)
-            .textual.imageAttachmentLoader(DesktopNoteImageLoader(upstream: .image(), allowsRemote: allowsRemoteImages))
-            .textual.emojiAttachmentLoader(DesktopNoteImageLoader(upstream: .emoji(), allowsRemote: allowsRemoteImages))
-    }
-
-    private struct HeadingStyle: StructuredText.HeadingStyle {
-        private static let fontScales: [CGFloat] = [1.24, 1.16, 1.08, 1, 1, 1]
-
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .textual.fontScale(Self.fontScales[configuration.headingLevel - 1])
-                .fontWeight(.semibold)
-                .lineSpacing(3)
-                .textual.blockSpacing(.init(top: 10, bottom: 4))
-        }
-    }
-
-    private struct ParagraphStyle: StructuredText.ParagraphStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .lineSpacing(3)
-                .textual.blockSpacing(.init(top: 6))
-        }
-    }
-
-    private struct TableStyle: StructuredText.TableStyle {
-        let onWidthChange: (CGFloat) -> Void
-
-        func makeBody(configuration: Configuration) -> some View {
-            Overflow { state in
-                StructuredText.DefaultTableStyle()
-                    .makeBody(configuration: configuration)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: state.containerWidth.map { $0 * 3 }, alignment: .leading)
-                    .onGeometryChange(for: CGFloat.self, of: \.size.width, action: onWidthChange)
-                    .modifier(DesktopNoteTextRegions(allowsSelectionMargin: true))
-            }
-            .textual.tableCellSpacing(horizontal: 1, vertical: 1)
-            .textual.blockSpacing(.init(top: 8, bottom: 8))
-        }
-    }
-
-    private struct CodeBlockStyle: StructuredText.CodeBlockStyle {
-        private static let background = DynamicColor(
-            light: Color(red: 0.961, green: 0.961, blue: 0.969),
-            dark: Color(red: 0.121, green: 0.123, blue: 0.141)
-        )
-        private static let border = DynamicColor(
-            light: Color(red: 210 / 255, green: 210 / 255, blue: 215 / 255),
-            dark: Color(red: 66 / 255, green: 66 / 255, blue: 69 / 255)
-        )
-        let onWidthChange: (CGFloat) -> Void
-
-        func makeBody(configuration: Configuration) -> some View {
-            Overflow {
-                configuration.label
-                    .textual.lineSpacing(.fontScaled(0.39))
-                    .textual.fontScale(0.882)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .monospaced()
-                    .modifier(DesktopNoteTextRegions(allowsSelectionMargin: true))
-                    .padding(.vertical, 8)
-                    .padding(.leading, 14)
-                    .onGeometryChange(for: CGFloat.self, of: \.size.width, action: onWidthChange)
-            }
-            .background(Self.background, in: .rect(cornerRadius: 4))
-            .clipShape(.rect(cornerRadius: 4))
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Self.border, lineWidth: 1))
-            .textual.blockSpacing(.fontScaled(top: 0.88, bottom: 0))
-        }
-    }
-
-    private struct TableCellStyle: StructuredText.TableCellStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .fontWeight(configuration.row == 0 ? .semibold : .regular)
-                .lineSpacing(3)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 4)
-        }
-    }
-}
-
-struct DesktopNoteImageLoader<Upstream: AttachmentLoader>: AttachmentLoader {
-    let upstream: Upstream
-    let allowsRemote: Bool
-
-    func attachment(for url: URL, text: String, environment: ColorEnvironmentValues) async throws -> some Attachment {
-        guard url.scheme?.lowercased() == "data" || (allowsRemote && isRemoteImage(url)) else {
-            throw URLError(.unsupportedURL)
-        }
-        return try await upstream.attachment(for: url, text: text, environment: environment)
-    }
-}
-
-private func isRemoteImage(_ url: URL) -> Bool {
-    guard let scheme = url.scheme?.lowercased() else { return false }
-    return (scheme == "http" || scheme == "https") && url.host != nil
 }
 
 private struct DesktopNoteTextRegions: ViewModifier {

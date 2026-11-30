@@ -56,11 +56,13 @@ Kipple includes built-in `None`, `URL`, `OCR`, and `AI` categories. You can also
 
 ### Desktop Notes
 
-Click the pin icon next to a history item to post it to your desktop. Edit or copy the note, switch between Markdown and plain text, and choose from 16 colors. Use **Fit to Content** to resize the note to its text. The note also shows the source app, window title, and a clickable web link when available.
+Click the pin icon next to a history item to post it to your desktop. Edit or copy the note and choose from 16 colors. Use **Fit to Content** to resize the note to its text. The note also shows the source app, window title, and a clickable web link when available.
+
+The first time a note opens, Kipple prefers the original formatting and otherwise checks for Markdown. The display button shows the format in use. Choose **Plain Text**, **Markdown**, **HTML**, **RTF**, or **RTFD** from its menu. Original formats require the corresponding clipboard data. Kipple remembers the format for each note.
 
 Use **Show Only Desktop Notes** to find posted items in history. Kipple restores open notes with their position, size, and color when you reopen the app. Posted items stay available when history is trimmed or cleared.
 
-In **Settings → Desktop Notes**, choose the default display format and the monitor where new notes appear. With **Create a note on repeated copy** enabled, copy the same text three times in a row within five seconds in another app to post a note.
+In **Settings → Desktop Notes**, choose the monitor where new notes appear. With **Create a note on repeated copy** enabled, copy the same text three times in a row within five seconds in another app to post a note.
 
 With Accessibility permission, you can assign **Post a desktop note** in the same settings. Select text in the active app and press the shortcut to copy it to the clipboard and post it as a note.
 

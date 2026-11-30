@@ -73,6 +73,20 @@ enum DesktopNoteColor: String, Codable {
 final class DesktopNoteContentController: NSViewController {
     let hostingController: NSHostingController<DesktopNoteContent>
     var selectionMayExist = false
+    private var formattingRequest: DesktopNoteFormattedText.Request?
+    private var formattedDocument: DesktopNoteFormattedText.Document?
+    private var formattingTask: Task<Void, Never>?
+    var isResolvingDisplayMode: Bool {
+        formattingTask != nil || formattedDocument?.pendingHTMLChecks.isEmpty == false
+    }
+    private let registeredWebViews = NSHashTable<DesktopNoteWebView>.weakObjects()
+    var webViews: [DesktopNoteWebView] {
+        registeredWebViews.allObjects.filter { $0.window === view.window && !$0.isHiddenOrHasHiddenAncestor }
+    }
+    var focusedWebView: DesktopNoteWebView? {
+        guard let responder = view.window?.firstResponder as? NSView else { return nil }
+        return webViews.first { responder === $0 || responder.isDescendant(of: $0) }
+    }
     private(set) lazy var remoteImagesButton = makeButton(
         "photo", labelKey: "Load External Images", target: self, action: #selector(loadRemoteImages)
     )
@@ -85,18 +99,66 @@ final class DesktopNoteContentController: NSViewController {
         addChild(hostingController)
     }
 
+    deinit { formattingTask?.cancel() }
+
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
     func setContent(_ content: DesktopNoteContent) {
+        var content = content
+        let previous = hostingController.rootView
+        if previous.item.content != content.item.content || previous.item.richText != content.item.richText ||
+            previous.item.metadata?.sourceWebURL != content.item.metadata?.sourceWebURL || previous.displayMode != content.displayMode {
+            for view in webViews { view.resetInteractions() }
+        }
+        loadFormattingIfNeeded(for: content.formattingRequest)
+        content.formattedDocument = formattedDocument
         hostingController.rootView = content
         remoteImagesButton.isHidden = !content.offersRemoteImages
     }
 
+    private func loadFormattingIfNeeded(for request: DesktopNoteFormattedText.Request?) {
+        guard request != formattingRequest else { return }
+        formattingTask?.cancel()
+        formattingRequest = request
+        formattedDocument = nil
+        formattingTask = nil
+        guard let request else { return }
+        formattingTask = Task { [weak self] in
+            let document = await DesktopNoteFormattedText.read(request)
+            guard let self, !Task.isCancelled, formattingRequest == request else { return }
+            formattingTask = nil
+            formattedDocument = document
+            var content = hostingController.rootView
+            content.measurementID = UUID()
+            setContent(content)
+            (view.window as? DesktopNotePanel)?.didLoadOriginalFormatting()
+        }
+    }
+
+    func validateHTML(at index: Int, isVisible: Bool, id: UUID) {
+        var content = hostingController.rootView
+        guard content.measurementID == id, var document = formattedDocument,
+              document.pendingHTMLChecks.contains(index) else { return }
+        document.checkHTML(at: index, isVisible: isVisible, font: content.historyFont)
+        formattedDocument = document.formats.isEmpty ? nil : document
+        if !isVisible { content.measurementID = UUID() }
+        setContent(content)
+        (view.window as? DesktopNotePanel)?.didLoadOriginalFormatting()
+    }
+
+    func registerWebView(_ webView: DesktopNoteWebView) { registeredWebViews.add(webView) }
+
+    func webLink(at point: NSPoint) -> URL? {
+        webViews.lazy.compactMap { $0.link(at: point) }.first
+    }
+
     var previewScrollProgress: CGFloat {
-        guard let clip = scrollViews(in: hostingController.view).first?.contentView else { return 0 }
+        guard let clip = scrollViews(in: hostingController.view).first?.contentView else {
+            return webViews.first?.scrollProgress ?? 0
+        }
         let document = clip.documentRect
         let travel = document.height - clip.bounds.height
         guard travel > 0 else { return 0 }
@@ -115,8 +177,9 @@ final class DesktopNoteContentController: NSViewController {
         guard let window = view.window, selectionMayExist || window.firstResponder !== window else { return }
         let scrollOrigins = scrollViews(in: view).map(\.contentView.bounds.origin)
         selectionMayExist = false
+        for webView in webViews { webView.clearPageSelection() }
         window.makeFirstResponder(nil)
-        // A new text view identity clears SwiftUI and Textual selection state.
+        // A new text view identity clears native preview selection state.
         hostingController.rootView.selectionRevision += 1
         let revision = hostingController.rootView.selectionRevision
         DispatchQueue.main.async { [weak self] in

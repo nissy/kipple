@@ -122,7 +122,7 @@ final class DesktopNoteLayoutTests: XCTestCase {
         let text = String(repeating: "😀", count: 80_000)
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
-        for mode: AppSettings.DesktopNoteDisplayMode in [.plainText, .markdown] {
+        for mode: DesktopNoteDisplayMode? in [.plainText, nil] {
             let note = DesktopNotePanel(item: ClipItem(content: text), screenFrame: screenFrame, displayMode: mode)
             defer { note.close() }
             let content = try XCTUnwrap(note.contentView)
@@ -163,27 +163,29 @@ final class DesktopNoteLayoutTests: XCTestCase {
         Follow up after the release.
         """
         var item = ClipItem(content: content)
-        let note = DesktopNotePanel(item: item, screenFrame: screen, displayMode: .markdown)
+        let note = DesktopNotePanel(item: item, screenFrame: screen, displayMode: nil)
         let topLeft = NSPoint(x: screen.minX + 40, y: screen.maxY - 40)
         note.setFrameTopLeftPoint(topLeft)
         let estimatedHeight = note.frame.height
         note.makeKeyAndOrderFront(nil)
         defer { note.close() }
 
-        let view = try XCTUnwrap(note.contentView)
-        let clip = try XCTUnwrap(firstScrollView(in: view)).contentView
+        let webView = try await waitForDesktopNoteWebView(in: note)
+        let tableMetrics = """
+        [document.body.getBoundingClientRect().height, innerHeight,
+         document.querySelector('table').scrollWidth, document.querySelector('.table-scroll').clientWidth]
+        """
+        var metrics: [Double] = []
         for _ in 0..<50 {
-            if note.frame.height > estimatedHeight,
-               clip.documentRect.height <= clip.bounds.height + 1,
-               let table = firstScrollView(in: clip)?.contentView,
-               table.documentRect.width <= table.bounds.width + 1 { break }
-            try await Task.sleep(for: .milliseconds(10))
+            let result = try await webView.evaluateJavaScript(tableMetrics)
+            metrics = try XCTUnwrap(result as? [Double])
+            if metrics[0] <= metrics[1] + 1, metrics[2] <= metrics[3] + 1 { break }
+            try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertGreaterThan(note.frame.height, estimatedHeight)
-        XCTAssertGreaterThan(clip.documentRect.height, 150)
-        XCTAssertLessThanOrEqual(clip.documentRect.height, clip.bounds.height + 1)
-        let table = try XCTUnwrap(firstScrollView(in: clip)).contentView
-        XCTAssertLessThanOrEqual(table.documentRect.width, table.bounds.width + 1)
+        XCTAssertGreaterThan(metrics[0], 150)
+        XCTAssertLessThanOrEqual(metrics[0], metrics[1] + 1)
+        XCTAssertLessThanOrEqual(metrics[2], metrics[3] + 1)
         XCTAssertEqual(note.frame.minX, topLeft.x)
         XCTAssertEqual(note.frame.maxY, topLeft.y)
 
@@ -198,18 +200,15 @@ final class DesktopNoteLayoutTests: XCTestCase {
         let screen = try XCTUnwrap(NSScreen.main?.visibleFrame)
         let text = (1...6).map { "## Step \($0)\n\nReview the release notes." }.joined(separator: "\n\n")
         let item = ClipItem(content: text)
-        let note = DesktopNotePanel(item: item, screenFrame: screen, displayMode: .markdown) { _, _, _ in }
+        let note = DesktopNotePanel(item: item, screenFrame: screen, displayMode: nil) { _, _, _ in }
         let saved = NSRect(x: screen.minX + 40, y: screen.maxY - 220, width: 265, height: 180)
         note.restorePlacement(DesktopNotePlacement(frame: saved, color: .none, usesManualSize: false), in: screen)
         note.makeKeyAndOrderFront(nil)
         defer { note.close() }
 
-        let view = try XCTUnwrap(note.contentView)
-        let clip = try XCTUnwrap(firstScrollView(in: view)).contentView
-        for _ in 0..<50 where clip.documentRect.height <= clip.bounds.height {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTAssertGreaterThan(clip.documentRect.height, clip.bounds.height)
+        let webView = try await waitForDesktopNoteWebView(in: note)
+        let scrollable = try await webView.evaluateJavaScript("document.documentElement.scrollHeight > innerHeight")
+        XCTAssertEqual(scrollable as? Bool, true)
         XCTAssertEqual(note.frame, saved)
         XCTAssertFalse(note.placement.usesManualSize)
 
@@ -321,14 +320,11 @@ final class DesktopNoteLayoutTests: XCTestCase {
         XCTAssertEqual(resized.minX, start.minX)
         XCTAssertEqual(resized.maxY, start.maxY)
 
-        item = item.replacingContent(with: String(repeating: "A longer note body.\n\n", count: 120))
+        item = item.replacingContent(with: "# A longer note body\n\n" + String(repeating: "Note text.\n\n", count: 120))
         note.update(from: item)
         XCTAssertEqual(note.frame, resized)
 
-        let stack = try XCTUnwrap(note.contentView?.subviews.compactMap { $0 as? NSStackView }.first)
-        let showMarkdown = AppSettings.shared.localizedString("Show Markdown")
-        let button = try XCTUnwrap(stack.views.compactMap { $0 as? NSButton }.first { $0.toolTip == showMarkdown })
-        button.performClick(nil)
+        try selectDesktopNoteDisplayMode(.markdown, in: note)
         XCTAssertEqual(note.frame, resized)
     }
 

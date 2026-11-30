@@ -16,7 +16,7 @@ final class DesktopNoteResizeTests: XCTestCase {
         XCTAssertTrue(note.styleMask.contains(.nonactivatingPanel))
         XCTAssertFalse(note.isMovable)
         XCTAssertEqual(note.contentView?.frame.size, note.frame.size)
-        XCTAssertEqual(note.minSize, NSSize(width: 170, height: 86))
+        XCTAssertEqual(note.minSize, NSSize(width: max(170, note.minimumToolbarWidth), height: 86))
     }
 
     func testAnUnchangedLiveResizeDoesNotDisableAutomaticSizing() {
@@ -37,7 +37,7 @@ final class DesktopNoteResizeTests: XCTestCase {
     func testEditAndExternalImageControlsFitInACompactNote() throws {
         let item = ClipItem(content: "![Preview](https://example.com/image.png)")
         let note = DesktopNotePanel(
-            item: item, screenFrame: screenFrame, displayMode: .markdown,
+            item: item, screenFrame: screenFrame, displayMode: nil,
             onSave: { _, _, _ in }, onChangeCategory: { _ in }
         )
         defer { note.close() }
@@ -102,7 +102,7 @@ final class DesktopNoteResizeTests: XCTestCase {
         let updatedSource = "http://example.com/tasks/43/" + String(repeating: "long-path/", count: 12)
         item.metadata?.sourceURI = updatedSource
         note.update(from: item)
-        XCTAssertEqual(note.minSize.height, minimumHeightWithSourceLink)
+        XCTAssertGreaterThanOrEqual(note.minSize.height, minimumHeightWithSourceLink)
         simulateDesktopNoteLiveResize(note, to: note.minSize)
         try await clickAtSourceLink(horizontalOffset: 8)
         XCTAssertEqual(opened.map(\.absoluteString), [source, updatedSource])

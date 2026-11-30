@@ -49,7 +49,7 @@ extension DesktopNotePanel {
         }
         guard initialPointerGesture(at: point) != nil else { return nil }
         let menu = automaticSizeMenu(at: point) ?? NSMenu()
-        // Textual and AppKit may select the clicked word while building their contextual menus.
+        // Build the menu without replacing the existing selection.
         addSelectionActions(to: menu)
         return menu.items.isEmpty ? nil : (menu, contentView)
     }
@@ -67,6 +67,10 @@ extension DesktopNotePanel {
     }
 
     private func addSelectionActions(to menu: NSMenu) {
+        if let webView = noteContentController.focusedWebView, !webView.selectedText.isEmpty {
+            addWebSelectionActions(to: menu, for: webView)
+            return
+        }
         let action = #selector(NSText.copy(_:))
         guard noteContentController.selectionMayExist, let view = firstResponder as? NSView,
               view.window === self, view.responds(to: action) else { return }
@@ -77,6 +81,20 @@ extension DesktopNotePanel {
         item.target = view
         menu.addItem(item)
         addSearchItem(to: menu, for: view)
+    }
+
+    private func addWebSelectionActions(to menu: NSMenu, for view: DesktopNoteWebView) {
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        let title = AppSettings.shared.localizedString("Copy")
+        let copy = menu.addItem(withTitle: title, action: #selector(copyWebSelection(_:)), keyEquivalent: "")
+        copy.target = self
+        copy.representedObject = view
+        addSearchItem(to: menu, for: view)
+    }
+
+    @objc private func copyWebSelection(_ sender: NSMenuItem) {
+        guard let view = sender.representedObject as? DesktopNoteWebView, view.window === self else { return }
+        view.copyPageSelection()
     }
 
     private func addSearchItem(to menu: NSMenu, for view: NSView) {
@@ -109,6 +127,7 @@ extension DesktopNotePanel {
     }
 
     private func selectedText(in view: NSView) -> String? {
+        if let webView = view as? DesktopNoteWebView { return webView.selectedText }
         if let text = view.accessibilitySelectedText(), !text.isEmpty { return text }
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
