@@ -5,10 +5,11 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
     struct Page: Equatable {
         let markup: String
         let baseURL: URL?
-        var markdownFont: NSFont?
+        let font: NSFont
+        var isMarkdown = false
         var allowsRemoteImages = false
 
-        func document(renderID: String) -> String {
+        @MainActor func document(renderID: String) -> String {
             let imagePolicy = allowsRemoteImages ? "data: https: http:" : "data:"
             let padding = HistoryItemPreviewContent.contentPadding
             let leftPadding = padding - DesktopNoteContent.colorStripWidth
@@ -22,46 +23,56 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
             <meta name="referrer" content="no-referrer">
             <meta name="kipple-render-id" content="\(renderID)">
             <meta name="kipple-source-url" content="\(source)">
-            \(markdownFont == nil ? "" : "<meta name=\"kipple-markdown\">")
+            \(isMarkdown ? "<meta name=\"kipple-markdown\">" : "")
             <style>
             html { color-scheme: light dark; background: light-dark(#fff, #1e1e1e); }
             body { margin: 0 \(padding)px 8px \(leftPadding)px; color: CanvasText;
             background: transparent; overflow-wrap: anywhere; }
             img { max-width: 100%; height: auto; }
-            \(markdownStyle)
+            \(fontStyle)
             </style></head>
             \(markup)
             </html>
             """
         }
-        private var markdownStyle: String {
-            markdownFont.map { font in
-                let family = (font.familyName ?? "")
+        @MainActor private var fontStyle: String {
+            var familyNames = [font.familyName].compactMap { $0 }
+            // Markdown keeps its existing font stack.
+            if !isMarkdown, let cascade = font.fontDescriptor.object(forKey: .cascadeList) as? [NSFontDescriptor] {
+                familyNames += cascade.compactMap { NSFont(descriptor: $0, size: font.pointSize)?.familyName }
+            }
+            let families = familyNames.map { name in
+                let escaped = name
                     .replacingOccurrences(of: "\\", with: "\\\\")
                     .replacingOccurrences(of: "'", with: "\\'")
                     .replacingOccurrences(of: "<", with: "\\3c ")
-                return """
-                body { font: \(font.pointSize)px/1.45 '\(family)', -apple-system, sans-serif; }
-                p, ul, ol, blockquote, .table-scroll, pre { margin: 0 0 8px; }
-                :last-child { margin-bottom: 0; }
-                h1, h2, h3, h4, h5, h6 { margin: 0 0 5px; line-height: 1.25; font-weight: 600; }
-                h1 { font-size: 1.24em; } h2 { font-size: 1.16em; } h3 { font-size: 1.08em; }
-                h4, h5, h6 { font-size: 1em; }
-                li > p { margin-bottom: 0; }
-                ul, ol { padding-inline-start: 2em; }
-                li:has(> input[type=checkbox]) { list-style: none; }
-                input[type=checkbox] { margin: 0 0.3em 0 -1.35em; }
-                blockquote { border-inline-start: 3px solid GrayText; padding-inline-start: 0.8em; }
-                code { font-family: ui-monospace, monospace; font-size: 0.9em; }
-                pre { overflow-x: auto; padding: 8px 12px;
-                border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
-                border-radius: 4px; background: color-mix(in srgb, CanvasText 6%, Canvas); }
-                table { border-collapse: collapse; width: max-content; }
-                .table-scroll { overflow-x: auto; }
-                th, td { border: 1px solid color-mix(in srgb, CanvasText 20%, transparent); padding: 3px 6px; }
-                th { text-align: start; }
-                """
-            } ?? ""
+                return "'\(escaped)'"
+            }
+            let stack = (families + ["-apple-system", "sans-serif"]).joined(separator: ", ")
+            guard isMarkdown else {
+                return "html { font-family: \(stack); font-size: \(font.pointSize)px; }"
+            }
+            return """
+            body { font: \(font.pointSize)px/1.45 \(stack); }
+            p, ul, ol, blockquote, .table-scroll, pre { margin: 0 0 8px; }
+            :last-child { margin-bottom: 0; }
+            h1, h2, h3, h4, h5, h6 { margin: 0 0 5px; line-height: 1.25; font-weight: 600; }
+            h1 { font-size: 1.24em; } h2 { font-size: 1.16em; } h3 { font-size: 1.08em; }
+            h4, h5, h6 { font-size: 1em; }
+            li > p { margin-bottom: 0; }
+            ul, ol { padding-inline-start: 2em; }
+            li:has(> input[type=checkbox]) { list-style: none; }
+            input[type=checkbox] { margin: 0 0.3em 0 -1.35em; }
+            blockquote { border-inline-start: 3px solid GrayText; padding-inline-start: 0.8em; }
+            code { font-family: ui-monospace, monospace; font-size: 0.9em; }
+            pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: auto; padding: 8px 12px;
+            border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+            border-radius: 4px; background: color-mix(in srgb, CanvasText 6%, Canvas); }
+            table { border-collapse: collapse; width: max-content; }
+            .table-scroll { overflow-x: auto; }
+            th, td { border: 1px solid color-mix(in srgb, CanvasText 20%, transparent); padding: 3px 6px; }
+            th { text-align: start; }
+            """
         }
     }
 
@@ -179,7 +190,7 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard navigation === self.navigation else { return }
             webView.evaluateJavaScript("globalThis.kippleReportLayout?.()", in: nil, in: .defaultClient, completionHandler: nil)
-            guard page?.markdownFont == nil else { return }
+            guard page?.isMarkdown == false else { return }
             Task { [weak self, weak webView] in
                 let visible = try? await webView?.evaluateJavaScript(
                     "document.body?.innerText.trim() !== '' || !!document.body?.querySelector('img, hr, svg, math')",
@@ -231,6 +242,37 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
                 wrapper.className = 'table-scroll';
                 table.before(wrapper);
                 wrapper.append(table);
+            }
+        } else {
+            // Pasted excerpts may carry the source page's ellipsis, line clamp or fixed-height card styles.
+            const root = document.documentElement;
+            root.style.setProperty('overflow', 'auto', 'important');
+            const clipped = [];
+            for (const element of [body, ...body.querySelectorAll('*')]) {
+                const style = getComputedStyle(element);
+                if (style.display === 'none') continue;
+                if (style.getPropertyValue('text-wrap-mode') === 'nowrap') {
+                    element.style.setProperty('text-wrap-mode', 'wrap', 'important');
+                    element.style.setProperty('max-inline-size', '100%', 'important');
+                }
+                if (style.overflowWrap !== 'anywhere') {
+                    element.style.setProperty('overflow-wrap', 'anywhere', 'important');
+                }
+                if (style.textOverflow.includes('ellipsis')) {
+                    element.style.setProperty('text-overflow', 'clip', 'important');
+                }
+                for (const property of ['line-clamp', '-webkit-line-clamp']) {
+                    const clamp = style.getPropertyValue(property);
+                    if (clamp && clamp !== 'none') element.style.setProperty(property, 'none', 'important');
+                }
+                if (style.overflowY === 'hidden' || style.overflowY === 'clip') clipped.push(element);
+            }
+            // Expanding nested cards first lets their parents measure the unabridged body.
+            for (const element of clipped.reverse()) {
+                if (element.scrollHeight <= element.clientHeight + 1 || !element.innerText?.trim()) continue;
+                element.style.setProperty('height', 'auto', 'important');
+                element.style.setProperty('max-height', 'none', 'important');
+                element.style.setProperty('overflow-y', 'visible', 'important');
             }
         }
         const box = rect => [rect.x, rect.y, rect.width, rect.height];

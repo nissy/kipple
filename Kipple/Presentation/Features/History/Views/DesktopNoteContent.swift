@@ -238,6 +238,7 @@ struct DesktopNoteContent: View {
     private func plainDocument(_ text: String) -> some View {
         Text(verbatim: text)
             .font(Font(historyFont))
+            .lineLimit(nil)
             .lineSpacing(3)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -259,7 +260,7 @@ struct DesktopNoteContent: View {
         } else if let document = formattedDocument {
             if document.parts.count == 1, case .html(let markup, _) = document.parts[0].content {
                 DesktopNoteWebPreview(
-                    page: .init(markup: markup, baseURL: sourceURL), onLayout: reportWebLayout,
+                    page: .init(markup: markup, baseURL: sourceURL, font: historyFont), onLayout: reportWebLayout,
                     onHTMLValidation: { onHTMLValidation?(0, $0, measurementID) }, measurementID: measurementID
                 )
                 .padding(.leading, Self.colorStripWidth)
@@ -279,8 +280,8 @@ struct DesktopNoteContent: View {
             }
         } else if let markdown {
             DesktopNoteWebPreview(
-                page: .init(markup: markdown.html, baseURL: sourceURL,
-                            markdownFont: historyFont, allowsRemoteImages: allowsRemoteImages),
+                page: .init(markup: markdown.html, baseURL: sourceURL, font: historyFont,
+                            isMarkdown: true, allowsRemoteImages: allowsRemoteImages),
                 onLayout: reportWebLayout, measurementID: measurementID
             )
             .padding(.leading, Self.colorStripWidth)
@@ -348,7 +349,7 @@ private struct DesktopNoteFormattedPart: View {
                     apply($0, inset: 0)
                 }
             case .html(let markup, _):
-                DesktopNoteWebPreview(page: .init(markup: markup, baseURL: baseURL), onLayout: {
+                DesktopNoteWebPreview(page: .init(markup: markup, baseURL: baseURL, font: font), onLayout: {
                     apply($0, inset: DesktopNoteContent.colorStripWidth)
                 }, onHTMLValidation: onHTMLValidation, measurementID: measurementID)
                 .padding(.leading, DesktopNoteContent.colorStripWidth)

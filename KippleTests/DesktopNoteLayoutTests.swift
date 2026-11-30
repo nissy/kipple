@@ -349,3 +349,27 @@ final class DesktopNoteLayoutTests: XCTestCase {
         XCTAssertEqual(titled.height, note.minSize.height)
     }
 }
+
+extension DesktopNoteLayoutTests {
+    func testWrappedPlainTextCanScrollToTheFinalLine() async throws {
+        let text = String(repeating: "折り返しのある文章", count: 48) + "\n最後の行"
+        let note = DesktopNotePanel(item: ClipItem(content: text), screenFrame: screenFrame, displayMode: .plainText)
+        defer { note.close() }
+        simulateDesktopNoteLiveResize(note, to: NSSize(width: 225, height: 140))
+        note.orderFrontRegardless()
+        let content = try XCTUnwrap(note.contentView)
+        content.layoutSubtreeIfNeeded()
+        let scroll = try XCTUnwrap(firstScrollView(in: content))
+        for _ in 0..<50 {
+            if note.textHitViews.allObjects.contains(where: { $0.lines.count > 20 }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let region = try XCTUnwrap(note.textHitViews.allObjects.first { $0.lines.count > 20 })
+        let lastLine = try XCTUnwrap(region.lines.last)
+        XCTAssertGreaterThan(scroll.contentView.documentRect.height, scroll.contentView.bounds.height)
+        XCTAssertFalse(region.visibleRect.contains(lastLine))
+        XCTAssertTrue(region.scrollToVisible(lastLine))
+        content.layoutSubtreeIfNeeded()
+        XCTAssertTrue(region.visibleRect.insetBy(dx: -1, dy: -1).contains(lastLine))
+    }
+}

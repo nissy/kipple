@@ -412,6 +412,32 @@ final class DesktopNoteFormattedTextTests: XCTestCase {
 }
 
 extension DesktopNoteFormattedTextTests {
+    func testHTMLInheritsHistoryFontForPropertiesNotSpecifiedInTheSource() async throws {
+        let text = "History family and size. Source family. Source size."
+        let html = """
+        <style>#custom-family { font-family: Helvetica, sans-serif; }</style>
+        <p id="default">History family and size.</p>
+        <p id="custom-family">Source family.</p>
+        <p id="custom-size" style="font-size: 27px">Source size.</p>
+        """
+        let source = try richText(for: text, type: .html, data: Data(html.utf8))
+        let note = DesktopNotePanel(item: ClipItem(content: text, richText: source), screenFrame: screen)
+        defer { note.close() }
+        let view = try await waitForDesktopNoteWebView(in: note, format: "HTML")
+        let familyResult = try await view.evaluateJavaScript("""
+        ['default', 'custom-family', 'custom-size'].map(id =>
+          getComputedStyle(document.getElementById(id)).fontFamily.split(',')[0].replace(/['"]/g, '').trim())
+        """)
+        let sizeResult = try await view.evaluateJavaScript("""
+        ['default', 'custom-family', 'custom-size'].map(id =>
+          parseFloat(getComputedStyle(document.getElementById(id)).fontSize))
+        """)
+        let font = note.noteContentController.hostingController.rootView.historyFont
+        let family = font.familyName ?? "-apple-system"
+        XCTAssertEqual(familyResult as? [String], [family, "Helvetica", family])
+        XCTAssertEqual(sizeResult as? [Double], [Double(font.pointSize), Double(font.pointSize), 27])
+    }
+
     func rtf(_ text: String) throws -> Data {
         let value = NSAttributedString(string: text, attributes: [.font: NSFont.boldSystemFont(ofSize: 15)])
         return try XCTUnwrap(value.rtf(from: NSRange(location: 0, length: value.length), documentAttributes: [:]))

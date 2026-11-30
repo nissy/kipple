@@ -20,7 +20,9 @@ struct DesktopNoteMarkdown {
         guard let document = cmark_parser_finish(parser) else { return nil }
         defer { cmark_node_free(document) }
         let summary = Self.summarize(document, baseURL: baseURL)
-        guard summary.hasFormatting || (forced && !summary.text.isEmpty), let rendered = cmark_render_html(
+        guard summary.hasFormatting || (forced && !summary.text.isEmpty) else { return nil }
+        Self.renderRawBlocksAsText(summary.rawBlocks)
+        guard let rendered = cmark_render_html(
             document, CMARK_OPT_DEFAULT, cmark_parser_get_syntax_extensions(parser)
         ) else { return nil }
         defer { free(rendered) }
@@ -33,6 +35,20 @@ struct DesktopNoteMarkdown {
         var hasFormatting = false
         var text = ""
         var hasRemoteImages = false
+        var rawBlocks: [UnsafeMutablePointer<cmark_node>] = []
+    }
+
+    private static func renderRawBlocksAsText(_ blocks: [UnsafeMutablePointer<cmark_node>]) {
+        // cmark's safe HTML renderer omits raw blocks. Render their complete source as escaped preformatted text.
+        for block in blocks {
+            guard let literal = cmark_node_get_literal(block), let replacement = cmark_node_new(CMARK_NODE_CODE_BLOCK)
+            else { continue }
+            if cmark_node_set_literal(replacement, literal) != 0, cmark_node_replace(block, replacement) != 0 {
+                cmark_node_free(block)
+            } else {
+                cmark_node_free(replacement)
+            }
+        }
     }
 
     private static func summarize(_ document: UnsafeMutablePointer<cmark_node>, baseURL: URL?) -> Summary {
@@ -61,15 +77,18 @@ struct DesktopNoteMarkdown {
         case CMARK_NODE_HEADING, CMARK_NODE_THEMATIC_BREAK, CMARK_NODE_BLOCK_QUOTE, CMARK_NODE_CODE_BLOCK,
              CMARK_NODE_CODE, CMARK_NODE_EMPH, CMARK_NODE_STRONG, CMARK_NODE_LINK, CMARK_NODE_IMAGE:
             summary.hasFormatting = true
+        case CMARK_NODE_HTML_BLOCK:
+            summary.rawBlocks.append(node)
         default:
             if ["table", "strikethrough", "tasklist"].contains(name) { summary.hasFormatting = true }
         }
-        if [CMARK_NODE_HEADING, CMARK_NODE_PARAGRAPH, CMARK_NODE_CODE_BLOCK].contains(kind) || name == "table_row" {
+        if [CMARK_NODE_HEADING, CMARK_NODE_PARAGRAPH, CMARK_NODE_CODE_BLOCK, CMARK_NODE_HTML_BLOCK].contains(kind)
+            || name == "table_row" {
             if !summary.text.isEmpty { summary.text += "\n" }
         }
         if name == "table_cell", !summary.text.isEmpty { summary.text += "    " }
         if let literal = cmark_node_get_literal(node),
-           [CMARK_NODE_TEXT, CMARK_NODE_CODE, CMARK_NODE_CODE_BLOCK].contains(kind) {
+           [CMARK_NODE_TEXT, CMARK_NODE_CODE, CMARK_NODE_CODE_BLOCK, CMARK_NODE_HTML_BLOCK].contains(kind) {
             summary.text += String(cString: literal)
         }
         if [CMARK_NODE_SOFTBREAK, CMARK_NODE_LINEBREAK].contains(kind) { summary.text += "\n" }
