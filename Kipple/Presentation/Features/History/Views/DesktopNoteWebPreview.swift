@@ -236,6 +236,7 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
             return sourceURL && URL.canParse(href, sourceURL) ? new URL(href, sourceURL).href : '';
         };
         const markdown = document.querySelector('meta[name="kipple-markdown"]');
+        const root = document.documentElement;
         if (markdown) {
             for (const table of body.querySelectorAll('table')) {
                 const wrapper = document.createElement('div');
@@ -245,7 +246,6 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
             }
         } else {
             // Pasted excerpts may carry the source page's ellipsis, line clamp or fixed-height card styles.
-            const root = document.documentElement;
             root.style.setProperty('overflow', 'auto', 'important');
             const clipped = [];
             for (const element of [body, ...body.querySelectorAll('*')]) {
@@ -275,6 +275,32 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
                 element.style.setProperty('overflow-y', 'visible', 'important');
             }
         }
+        const maximumFontSize = 16;
+        const adjustedFonts = new Map();
+        const limitHTMLFontSizes = () => {
+            // Re-evaluate the source styles so media queries can take effect after a resize.
+            for (const [element, {original, priority}] of adjustedFonts) {
+                if (original) element.style.setProperty('font-size', original, priority);
+                else element.style.removeProperty('font-size');
+            }
+            adjustedFonts.clear();
+            // Read descendants first so small text sized in em, rem or percent keeps its source size.
+            for (const element of [root, body, ...body.querySelectorAll('*')]) {
+                if (!element.style) continue;
+                const size = parseFloat(getComputedStyle(element).fontSize);
+                if (!Number.isFinite(size) || (size <= maximumFontSize && !adjustedFonts.has(element.parentElement))) {
+                    continue;
+                }
+                adjustedFonts.set(element, {
+                    size: Math.min(size, maximumFontSize),
+                    original: element.style.getPropertyValue('font-size'),
+                    priority: element.style.getPropertyPriority('font-size')
+                });
+            }
+            for (const [element, {size}] of adjustedFonts) {
+                element.style.setProperty('font-size', size + 'px', 'important');
+            }
+        };
         const box = rect => [rect.x, rect.y, rect.width, rect.height];
         const visible = rect => rect.width > 0 && rect.height > 0 && rect.bottom >= 0 && rect.top <= innerHeight;
         const intrinsicWidth = () => {
@@ -293,8 +319,12 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
             else body.style.removeProperty('width');
             return natural + margins;
         };
-        let shouldMeasureWidth = true, width = 0;
+        let shouldLimitFonts = !markdown, shouldMeasureWidth = true, width = 0;
         const report = () => {
+            if (shouldLimitFonts) {
+                shouldLimitFonts = false;
+                limitHTMLFontSizes();
+            }
             if (shouldMeasureWidth) {
                 shouldMeasureWidth = false;
                 width = intrinsicWidth();
@@ -332,7 +362,10 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
         const scheduleMeasurement = () => { shouldMeasureWidth = true; schedule(); };
         new ResizeObserver(scheduleMeasurement).observe(body);
         document.addEventListener('scroll', schedule, true);
-        window.addEventListener('resize', scheduleMeasurement);
+        window.addEventListener('resize', () => {
+            shouldLimitFonts = !markdown;
+            scheduleMeasurement();
+        });
         document.addEventListener('load', scheduleMeasurement, true);
         document.addEventListener('selectionchange', () => {
             send({action: 'selection', text: String(getSelection())});

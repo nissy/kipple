@@ -3,6 +3,43 @@ import XCTest
 @testable import Kipple
 
 extension DesktopNoteFormattedTextTests {
+    func testHTMLLimitsLargeTitlesAndPreservesSmallTextWhenResized() async throws {
+        let text = "Video title · Channel name · Description · Views"
+        let html = """
+        <style>
+          #title { font-size: 40px !important; font-weight: 700; }
+          #responsive { font-size: 22px; }
+          @media (max-width: 320px) { #responsive { font-size: 14px; } }
+        </style>
+        <h1 id="title"><span id="label">Video title</span> <small style="font-size:0.3em">Channel name</small></h1>
+        <p id="description" style="font-size:11px">Description</p>
+        <p id="responsive">Views</p>
+        """
+        let source = try richText(for: text, type: .html, data: Data(html.utf8))
+        let note = try autosizingNote(for: ClipItem(content: text, richText: source), mode: .richText([.html]))
+        defer { note.close() }
+        simulateDesktopNoteLiveResize(note, to: NSSize(width: 450, height: 180))
+        let web = try await waitForDesktopNoteWebView(in: note, format: "HTML")
+        let styles = try await web.evaluateJavaScript("""
+        [...document.querySelectorAll('#title, #label, small, #description, #responsive')].map(element => {
+          const style = getComputedStyle(element);
+          return [parseFloat(style.fontSize), Number(style.fontWeight)];
+        })
+        """)
+        let resolvedStyles = try XCTUnwrap(styles as? [[Double]])
+        XCTAssertEqual(resolvedStyles.map { $0[0] }, [16, 16, 12, 11, 16])
+        XCTAssertEqual(resolvedStyles.first?[1], 700)
+
+        simulateDesktopNoteLiveResize(note, to: NSSize(width: 280, height: 180))
+        let respond = "parseFloat(getComputedStyle(document.querySelector('#responsive')).fontSize)"
+        for _ in 0..<100 {
+            let size = try await web.evaluateJavaScript(respond) as? Double
+            if size == 14 { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTFail("The HTML font did not return to its smaller size after resizing the note.")
+    }
+
     func testAutomaticSizingFollowsTheRenderedFormatWhenSwitchingModes() async throws {
         let text = "**Format sizing**"
         let html = Data("<div style='width:360px;height:180px'>HTML sizing</div>".utf8)

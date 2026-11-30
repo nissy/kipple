@@ -418,7 +418,7 @@ extension DesktopNoteFormattedTextTests {
         <style>#custom-family { font-family: Helvetica, sans-serif; }</style>
         <p id="default">History family and size.</p>
         <p id="custom-family">Source family.</p>
-        <p id="custom-size" style="font-size: 27px">Source size.</p>
+        <p id="custom-size" style="font-size: 15px">Source size.</p>
         """
         let source = try richText(for: text, type: .html, data: Data(html.utf8))
         let note = DesktopNotePanel(item: ClipItem(content: text, richText: source), screenFrame: screen)
@@ -435,7 +435,8 @@ extension DesktopNoteFormattedTextTests {
         let font = note.noteContentController.hostingController.rootView.historyFont
         let family = font.familyName ?? "-apple-system"
         XCTAssertEqual(familyResult as? [String], [family, "Helvetica", family])
-        XCTAssertEqual(sizeResult as? [Double], [Double(font.pointSize), Double(font.pointSize), 27])
+        let defaultSize = Double(min(font.pointSize, 16))
+        XCTAssertEqual(sizeResult as? [Double], [defaultSize, defaultSize, 15])
     }
 
     func rtf(_ text: String) throws -> Data {
