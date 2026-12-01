@@ -1414,7 +1414,9 @@ extension ModernClipboardService {
     func registerMCP(
         _ items: [ClipItem],
         record: MCPStoredReceipt,
-        isEnabled: @escaping @MainActor @Sendable () -> Bool = { true }
+        desktopNoteIndexes: Set<Int> = [],
+        isEnabled: @escaping @MainActor @Sendable () -> Bool = { true },
+        showDesktopNote: @escaping @MainActor @Sendable (ClipItem) -> Bool = { _ in false }
     ) async throws -> MCPReceipt {
         await mutationGate.acquire()
         defer { mutationGate.release() }
@@ -1431,7 +1433,9 @@ extension ModernClipboardService {
         let registered = mutation.registered
         let candidate = mutation.candidate
         var receipt = record
-        receipt.result.items = registered.enumerated().map { .init(id: $0.element.id, inputIndex: $0.offset) }
+        receipt.result.items = registered.enumerated().map { index, item in
+            .init(id: item.id, inputIndex: index, desktopNote: desktopNoteIndexes.contains(index) ? .unknown : nil)
+        }
         receipt.result.clipboardItemId = registered.first?.id
         receipt.result.status = "clipboard_unknown"
         receipt.result.clipboardWrite = "unknown"
@@ -1440,19 +1444,19 @@ extension ModernClipboardService {
         history = candidate
         rebuildContentLookup()
         markHistoryChanged()
-        copyGeneration &+= 1
-        await MainActor.run {
-            NotificationCenter.default.post(name: .mcpWillCopy, object: nil)
-        }
-        if let first = registered.first {
-            let count = await writeClipboardItem(first, shouldWrite: isEnabled)
-            receipt.result.clipboardWrite = count >= 0 ? "written" : "failed"
-            receipt.result.status = count >= 0 ? "completed" : "clipboard_failed"
-            await state.setInternalCopy(true)
-            _ = await recordClipboardWrite(count)
-        } else {
-            receipt.result.status = "clipboard_failed"
-            receipt.result.clipboardWrite = "failed"
+        let copied = await copyMCPRegisteredItem(registered.first, isEnabled: isEnabled)
+        receipt.result.clipboardWrite = copied ? "written" : "failed"
+        receipt.result.status = copied ? "completed" : "clipboard_failed"
+        if !desktopNoteIndexes.isEmpty {
+            let statuses = await showRegisteredDesktopNotes(
+                registered, indexes: desktopNoteIndexes, show: showDesktopNote, isEnabled: isEnabled
+            )
+            for index in receipt.result.items.indices where desktopNoteIndexes.contains(index) {
+                receipt.result.items[index].desktopNote = statuses[registered[index].id]
+            }
+            if receipt.result.status == "completed", statuses.values.contains(.failed) {
+                receipt.result.status = "desktop_note_failed"
+            }
         }
         notifyHistoryObservers()
         do { try await repository.updateReceipt(receipt) } catch {
@@ -1460,6 +1464,33 @@ extension ModernClipboardService {
             receipt.result.clipboardWrite = "unknown"
         }
         return receipt.result
+    }
+
+    private func copyMCPRegisteredItem(_ item: ClipItem?, isEnabled: @MainActor @Sendable () -> Bool) async -> Bool {
+        copyGeneration &+= 1
+        await MainActor.run { NotificationCenter.default.post(name: .mcpWillCopy, object: nil) }
+        guard let item else { return false }
+        let count = await writeClipboardItem(item, shouldWrite: isEnabled)
+        await state.setInternalCopy(true)
+        _ = await recordClipboardWrite(count)
+        return count >= 0
+    }
+
+    private func showRegisteredDesktopNotes(
+        _ items: [ClipItem],
+        indexes: Set<Int>,
+        show: @MainActor @Sendable (ClipItem) -> Bool,
+        isEnabled: @MainActor @Sendable () -> Bool
+    ) async -> [UUID: MCPReceipt.DesktopNoteStatus] {
+        var statuses: [UUID: MCPReceipt.DesktopNoteStatus] = [:]
+        for (index, item) in items.enumerated() where indexes.contains(index) && statuses[item.id] == nil {
+            // Reserve the history item while the UI opens it, under the same mutation gate as registration.
+            let newlyProtected = desktopNoteItemIDs.insert(item.id).inserted
+            let posted = await MainActor.run { !Task.isCancelled && isEnabled() && show(item) }
+            if !posted, newlyProtected { desktopNoteItemIDs.remove(item.id) }
+            statuses[item.id] = posted ? .posted : .failed
+        }
+        return statuses
     }
 }
 

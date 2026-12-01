@@ -156,12 +156,17 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
     }
 
     private func openProtectedNote(_ item: ClipItem, on screen: NSScreen?) async -> Bool {
-        guard !isTerminating, let destination = DesktopNoteDisplay.destination(
+        if showProtectedNote(item, on: screen) { return true }
+        await adapter.removeDesktopNoteProtection(item.id)
+        return false
+    }
+
+    func showProtectedNote(_ item: ClipItem, on screen: NSScreen? = nil) -> Bool {
+        guard !isTerminating, closingNotes[item.id] == nil else { return false }
+        if revealPostedNote(item.id) { return true }
+        guard let destination = DesktopNoteDisplay.destination(
             preferredID: AppSettings.shared.desktopNoteDisplayID, originatingScreen: screen, among: NSScreen.screens
-        ) else {
-            await adapter.removeDesktopNoteProtection(item.id)
-            return false
-        }
+        ) else { return false }
         openNote(for: item, on: destination)
         return true
     }

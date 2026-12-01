@@ -121,7 +121,7 @@ final class DesktopNoteLayoutTests: XCTestCase {
 
     func testAutomaticWidthAdaptsToTheWorkAreaAndReducesWrappingOnWiderScreens() {
         let item = ClipItem(content: String(repeating: "A long phrase that can wrap onto the next line. ", count: 9))
-        let smallArea = NSRect(x: -760, y: 25, width: 760, height: 540)
+        let smallArea = NSRect(x: -640, y: 25, width: 640, height: 540)
         let largeArea = NSRect(x: 0, y: -200, width: 1600, height: 900)
         let narrow = DesktopNotePanel(item: item, screenFrame: smallArea, displayMode: .plainText)
         let wide = DesktopNotePanel(item: item, screenFrame: largeArea, displayMode: .plainText)
@@ -130,9 +130,9 @@ final class DesktopNoteLayoutTests: XCTestCase {
         let narrowWidth = narrow.frame.width
         let wideWidth = wide.frame.width
         XCTAssertEqual(narrowWidth, narrow.minSize.width)
-        XCTAssertGreaterThan(narrowWidth, 152)
+        XCTAssertGreaterThan(narrowWidth, 160)
         XCTAssertGreaterThan(wideWidth, narrowWidth)
-        XCTAssertLessThanOrEqual(wideWidth, 320)
+        XCTAssertLessThanOrEqual(wideWidth, 400)
         XCTAssertLessThan(wide.frame.height, narrow.frame.height)
         XCTAssertTrue(smallArea.contains(narrow.frame))
         XCTAssertTrue(largeArea.contains(wide.frame))
@@ -156,7 +156,7 @@ final class DesktopNoteLayoutTests: XCTestCase {
         note.update(from: item.replacingContent(with: String(repeating: "A longer line of text. ", count: 20)))
 
         XCTAssertGreaterThan(note.frame.width, originalWidth)
-        XCTAssertLessThanOrEqual(note.frame.width, 320)
+        XCTAssertLessThanOrEqual(note.frame.width, 400)
         XCTAssertEqual(note.frame.maxX, area.maxX)
         XCTAssertEqual(note.frame.maxY, top)
         XCTAssertTrue(area.contains(note.frame))
@@ -168,13 +168,13 @@ final class DesktopNoteLayoutTests: XCTestCase {
         let item = ClipItem(content: String(repeating: "A paragraph with text that wraps to fit the note. ", count: 14))
         let note = DesktopNotePanel(item: item, screenFrame: screen, displayMode: .plainText)
         defer { note.close() }
-        let saved = NSRect(x: smaller.minX + 40, y: smaller.maxY - 300, width: floor(smaller.width / 5), height: 250)
+        let saved = NSRect(x: smaller.minX + 40, y: smaller.maxY - 300, width: floor(smaller.width / 4), height: 250)
         note.restorePlacement(.init(frame: saved, color: .none, usesManualSize: false), in: smaller)
         note.orderFrontRegardless()
         NotificationCenter.default.post(name: NSWindow.didChangeScreenNotification, object: note)
 
         XCTAssertGreaterThan(note.frame.width, saved.width)
-        XCTAssertLessThanOrEqual(note.frame.width, max(note.minSize.width, floor(screen.width / 5)))
+        XCTAssertLessThanOrEqual(note.frame.width, max(note.minSize.width, floor(screen.width / 4)))
         XCTAssertEqual(note.frame.maxY, saved.maxY)
         XCTAssertTrue(screen.contains(note.frame))
     }
@@ -186,7 +186,7 @@ final class DesktopNoteLayoutTests: XCTestCase {
         defer { note.close() }
         let saved = NSRect(x: 50, y: 500, width: 640, height: 200)
         note.restorePlacement(.init(frame: saved, color: .none, usesManualSize: false), in: area)
-        XCTAssertEqual(note.frame.width, 320)
+        XCTAssertEqual(note.frame.width, 400)
         XCTAssertEqual(note.frame.maxY, saved.maxY)
         XCTAssertFalse(note.placement.usesManualSize)
 

@@ -14,7 +14,7 @@ struct MCPSettingsView: View {
             VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
                 SettingsGroup("AI Integration", includeTopDivider: false) {
                     SettingsRow(label: "Enable MCP", isOn: $integration.enabled)
-                    caption("AI can add text and replace the clipboard. Clipboard history cannot be read.")
+                    caption("AI can add text, replace the clipboard, and show desktop notes without reading history.")
                     caption("Up to 80,000 characters per item.")
                     caption("Local programs running as your user can add text while MCP is enabled.")
                     if !integration.status.isEmpty { caption(LocalizedStringKey(integration.status)) }

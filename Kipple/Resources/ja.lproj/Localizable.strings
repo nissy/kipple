@@ -250,7 +250,7 @@
 // MCP integration
 "AI Integration" = "AI連携";
 "Enable MCP" = "MCPを有効にする";
-"AI can add text and replace the clipboard. Clipboard history cannot be read." = "AIからテキストを登録してクリップボードを更新できます。履歴の読み取りはできません。";
+"AI can add text, replace the clipboard, and show desktop notes without reading history." = "AIからテキストの登録、クリップボードの更新、デスクトップ付箋の表示ができます。履歴の読み取りはできません。";
 "MCP disabled" = "MCPは無効です";
 "MCP ready" = "接続を受け付けています";
 "MCP unavailable" = "MCPを利用できません。接続設定とアプリの署名を確認してください。";

@@ -5,15 +5,21 @@ struct MCPRegistration: Codable, Sendable {
     struct Item: Codable, Equatable, Sendable {
         var content: String
         var title: String?
+        var desktopNote: Bool?
     }
     var requestId: UUID
     var items: [Item]
 }
 
 struct MCPReceipt: Codable, Sendable {
+    enum DesktopNoteStatus: String, Codable, Sendable {
+        case posted, failed, unknown
+    }
+
     struct Item: Codable, Sendable {
         let id: UUID
         let inputIndex: Int
+        var desktopNote: DesktopNoteStatus?
     }
     let requestId: UUID
     var status: String

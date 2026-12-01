@@ -250,7 +250,7 @@
 // MCP integration
 "AI Integration" = "AI Integration";
 "Enable MCP" = "Enable MCP";
-"AI can add text and replace the clipboard. Clipboard history cannot be read." = "AI can add text and replace the clipboard. Clipboard history cannot be read.";
+"AI can add text, replace the clipboard, and show desktop notes without reading history." = "AI can add text, replace the clipboard, and show desktop notes without reading history.";
 "MCP disabled" = "MCP disabled";
 "MCP ready" = "MCP ready";
 "MCP unavailable" = "MCP unavailable";
