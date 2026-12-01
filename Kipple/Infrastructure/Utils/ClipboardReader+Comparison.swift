@@ -67,8 +67,7 @@ extension ClipboardReader {
             let window = accessibilityElement(kAXFocusedWindowAttribute, on: app)
             guard let focused = accessibilityElement(kAXFocusedUIElementAttribute, on: app) else { return nil }
             let selection = selectedText(on: focused)
-            guard selection?.isEmpty != true else { return nil }
-            if selection == nil {
+            if selection?.isEmpty != false {
                 // File selections can also return plain text when copied. Only fall back for text views.
                 let role = accessibilityValue(kAXRoleAttribute, on: focused) as? String
                 guard forDesktopNote, let role, [kAXTextAreaRole, kAXTextFieldRole, "AXWebArea"].contains(role)

@@ -29,7 +29,7 @@ extension DesktopNotePanel {
         tools.refusesFirstResponder = true
         tools.isHidden = true
         editorToolsButton = tools
-        controls.append(contentsOf: [tools, noteContentController.remoteImagesButton])
+        controls.append(tools)
         installCategoryControl(for: item)
         let copy = noteContentController.makeButton(
             "doc.on.doc", labelKey: "Copy", titleKey: "Copy", target: self, action: #selector(copyNote)
@@ -121,9 +121,8 @@ extension DesktopNotePanel {
         let includesEdit = editButton?.isHidden == false
         let baseWidth: CGFloat = categoryControl == nil ? 250 : 320
         let editSpace = includesEdit ? Self.toolbarItemSpace : 0
-        let imageSpace = includesEdit && !noteContentController.remoteImagesButton.isHidden ? Self.toolbarItemSpace : 0
         let extraFormatWidth = displayModeButtonWidth - KippleButtonMetrics.compactIconSize
-        let showsTitle = frame.width >= baseWidth + editSpace + imageSpace + extraFormatWidth + Self.spaceForCloseButton
+        let showsTitle = frame.width >= baseWidth + editSpace + extraFormatWidth + Self.spaceForCloseButton
         for button in [copyButton, editButton, paletteButton] {
             button?.imagePosition = showsTitle ? .imageLeading : .imageOnly
         }

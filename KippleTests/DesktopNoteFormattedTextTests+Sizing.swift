@@ -3,6 +3,51 @@ import XCTest
 @testable import Kipple
 
 extension DesktopNoteFormattedTextTests {
+    func testHTMLDefaultsToFittedModeAndReopeningHonorsTheSavedMode() async throws {
+        let screen = try XCTUnwrap(NSScreen.main)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let text = "HTML note"
+        let html = Data("<p style='width:950px'>HTML note</p>".utf8)
+        let source = try richText(for: text, type: .html, data: html)
+        let item = ClipItem(content: text, metadata: ClipMetadata(title: UUID().uuidString), richText: source)
+        let repository = try SwiftDataRepository.make(inMemory: true)
+        try await repository.save([item])
+        let service = ModernClipboardService(testRepository: repository, loadOnStartup: true)
+        let adapter = ModernClipboardServiceAdapter(modernService: service, refreshPeriodically: false)
+        let coordinator = DesktopNoteWindowCoordinator(adapter: adapter, defaults: defaults)
+        await coordinator.toggle(item.id, on: screen)
+        let note = try XCTUnwrap(NSApp.windows.first { $0.title == item.title && $0.isVisible } as? DesktopNotePanel)
+        defer { if note.isVisible { note.close() } }
+        let fittedLabel = DesktopNoteDisplayMode.fitHTML.label
+        let fitted = try await waitForDesktopNoteWebView(in: note, format: fittedLabel)
+        let inlineWidth = "document.querySelector('p').style.width"
+        let fittedWidth = try await fitted.evaluateJavaScript(inlineWidth) as? String
+        XCTAssertEqual(fittedWidth, "")
+        for _ in 0..<50 where note.displayMode == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(note.displayMode, .fitHTML)
+        await coordinator.toggle(item.id, on: screen)
+
+        let reopened = DesktopNoteWindowCoordinator(adapter: adapter, defaults: defaults)
+        await reopened.toggle(item.id, on: screen)
+        let restored = try XCTUnwrap(NSApp.windows.first { $0.title == item.title && $0.isVisible } as? DesktopNotePanel)
+        defer { if restored.isVisible { restored.close() } }
+        XCTAssertEqual(restored.displayMode, .fitHTML)
+        try selectDesktopNoteDisplayMode(.richText([.html]), in: restored)
+        _ = try await waitForDesktopNoteWebView(in: restored, format: "HTML")
+        await reopened.toggle(item.id, on: screen)
+
+        let manual = DesktopNoteWindowCoordinator(adapter: adapter, defaults: defaults)
+        await manual.toggle(item.id, on: screen)
+        let overridden = try XCTUnwrap(NSApp.windows.first { $0.title == item.title && $0.isVisible } as? DesktopNotePanel)
+        defer { overridden.close() }
+        XCTAssertEqual(overridden.displayMode, .richText([.html]))
+        let normal = try await waitForDesktopNoteWebView(in: overridden, format: "HTML")
+        let normalWidth = try await normal.evaluateJavaScript(inlineWidth) as? String
+        XCTAssertEqual(normalWidth, "950px")
+    }
+
     func testHTMLLimitsLargeTitlesAndPreservesSmallTextWhenResized() async throws {
         let text = "Video title · Channel name · Description · Views"
         let html = """
@@ -46,7 +91,7 @@ extension DesktopNoteFormattedTextTests {
         let rich = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 28)])
         let range = NSRange(location: 0, length: rich.length)
         let richData = try XCTUnwrap(rich.rtf(from: range, documentAttributes: [:]))
-        let attachment = try makeImageAttachment(width: 315, height: 106)
+        let attachment = try makeImageAttachment(width: 1_100, height: 320)
         let withImage = NSAttributedString(attachment: attachment)
         let rtfd = try XCTUnwrap(withImage.rtfd(
             from: NSRange(location: 0, length: withImage.length), documentAttributes: [:]
@@ -72,7 +117,8 @@ extension DesktopNoteFormattedTextTests {
 
         try selectDesktopNoteDisplayMode(.richText([.rtfd]), in: note)
         _ = try await displayedRichText(in: note, format: "RTFD")
-        try await waitForNoteSize(note) { $0.width >= 355 && $0.height >= 150 }
+        let maximum = try maximumAutomaticWidth(for: note)
+        try await waitForNoteSize(note) { $0.width == maximum && $0.height >= 150 }
 
         try selectDesktopNoteDisplayMode(.markdown, in: note)
         _ = try await waitForDesktopNoteWebView(in: note)
@@ -86,7 +132,7 @@ extension DesktopNoteFormattedTextTests {
     }
 
     func testMarkdownImageWidensTheNoteUpToTheAutomaticLimit() async throws {
-        let attachment = try makeImageAttachment(width: 500, height: 90)
+        let attachment = try makeImageAttachment(width: 1_100, height: 90)
         let data = try XCTUnwrap(attachment.fileWrapper?.regularFileContents)
         let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
@@ -94,7 +140,8 @@ extension DesktopNoteFormattedTextTests {
         let note = try autosizingNote(for: item, mode: .markdown)
         defer { note.close() }
         let web = try await waitForDesktopNoteWebView(in: note)
-        try await waitForNoteSize(note) { $0.width == DesktopNoteContent.maximumAutomaticWidth }
+        let maximum = try maximumAutomaticWidth(for: note)
+        try await waitForNoteSize(note) { $0.width == maximum }
         let fits = try await web.evaluateJavaScript("""
         (() => { const img = document.querySelector('img');
         return img.naturalWidth > innerWidth && img.getBoundingClientRect().right <= innerWidth; })()
@@ -146,6 +193,11 @@ extension DesktopNoteFormattedTextTests {
 }
 
 private extension DesktopNoteFormattedTextTests {
+    func maximumAutomaticWidth(for note: DesktopNotePanel) throws -> CGFloat {
+        let area = try XCTUnwrap(note.screen?.visibleFrame)
+        return DesktopNoteContent.maximumAutomaticWidth(screenWidth: area.width, minimumWidth: note.minSize.width)
+    }
+
     func autosizingNote(for item: ClipItem, mode: DesktopNoteDisplayMode) throws -> DesktopNotePanel {
         let area = try XCTUnwrap(NSScreen.main?.visibleFrame)
         let note = DesktopNotePanel(item: item, screenFrame: area, displayMode: mode)

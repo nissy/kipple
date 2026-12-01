@@ -5,11 +5,10 @@ import cmark_gfm_extensions
 struct DesktopNoteMarkdown {
     let html: String
     let visibleText: String
-    let hasRemoteImages: Bool
 
     private static let registerExtensions: Void = cmark_gfm_core_extensions_ensure_registered()
 
-    init?(source: String, baseURL: URL?, forced: Bool = false) {
+    init?(source: String, forced: Bool = false) {
         _ = Self.registerExtensions
         guard let parser = cmark_parser_new(CMARK_OPT_DEFAULT) else { return nil }
         defer { cmark_parser_free(parser) }
@@ -19,7 +18,7 @@ struct DesktopNoteMarkdown {
         source.withCString { cmark_parser_feed(parser, $0, source.utf8.count) }
         guard let document = cmark_parser_finish(parser) else { return nil }
         defer { cmark_node_free(document) }
-        let summary = Self.summarize(document, baseURL: baseURL)
+        let summary = Self.summarize(document)
         guard summary.hasFormatting || (forced && !summary.text.isEmpty) else { return nil }
         Self.renderRawBlocksAsText(summary.rawBlocks)
         guard let rendered = cmark_render_html(
@@ -28,13 +27,11 @@ struct DesktopNoteMarkdown {
         defer { free(rendered) }
         html = String(cString: rendered)
         visibleText = summary.text
-        hasRemoteImages = summary.hasRemoteImages
     }
 
     private struct Summary {
         var hasFormatting = false
         var text = ""
-        var hasRemoteImages = false
         var rawBlocks: [UnsafeMutablePointer<cmark_node>] = []
     }
 
@@ -51,21 +48,21 @@ struct DesktopNoteMarkdown {
         }
     }
 
-    private static func summarize(_ document: UnsafeMutablePointer<cmark_node>, baseURL: URL?) -> Summary {
+    private static func summarize(_ document: UnsafeMutablePointer<cmark_node>) -> Summary {
         var summary = Summary()
         guard let iterator = cmark_iter_new(document) else { return summary }
         defer { cmark_iter_free(iterator) }
         var event = cmark_iter_next(iterator)
         while event != CMARK_EVENT_DONE {
             if event == CMARK_EVENT_ENTER, let node = cmark_iter_get_node(iterator) {
-                record(node, in: &summary, baseURL: baseURL)
+                record(node, in: &summary)
             }
             event = cmark_iter_next(iterator)
         }
         return summary
     }
 
-    private static func record(_ node: UnsafeMutablePointer<cmark_node>, in summary: inout Summary, baseURL: URL?) {
+    private static func record(_ node: UnsafeMutablePointer<cmark_node>, in summary: inout Summary) {
         let kind = cmark_node_get_type(node)
         let name = String(cString: cmark_node_get_type_string(node))
         switch kind {
@@ -92,11 +89,5 @@ struct DesktopNoteMarkdown {
             summary.text += String(cString: literal)
         }
         if [CMARK_NODE_SOFTBREAK, CMARK_NODE_LINEBREAK].contains(kind) { summary.text += "\n" }
-        if kind == CMARK_NODE_IMAGE, let raw = cmark_node_get_url(node),
-           let url = URL(string: String(cString: raw), relativeTo: baseURL)?.absoluteURL,
-           let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme), url.host != nil {
-            summary.hasRemoteImages = true
-            cmark_node_set_url(node, url.absoluteString)
-        }
     }
 }

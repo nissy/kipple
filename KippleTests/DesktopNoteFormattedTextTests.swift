@@ -12,16 +12,17 @@ final class DesktopNoteFormattedTextTests: XCTestCase {
         let note = DesktopNotePanel(item: item, screenFrame: screen)
         defer { note.close() }
         XCTAssertEqual(note.makeDisplayModeMenu().items.map(\.title), [
-            AppSettings.shared.localizedString("Plain Text"), "Markdown", "HTML", "RTF", "RTFD"
+            AppSettings.shared.localizedString("Plain Text"), "Markdown", "HTML",
+            AppSettings.shared.localizedString("HTML (Fit to Note)"), "RTF", "RTFD"
         ])
-        XCTAssertEqual(note.makeDisplayModeMenu().items.map(\.isEnabled), [true, true, false, false, false])
-        XCTAssertEqual(note.makeDisplayModeMenu().items.map(\.state), [.on, .off, .off, .off, .off])
+        XCTAssertEqual(note.makeDisplayModeMenu().items.map(\.isEnabled), [true, true, false, false, false, false])
+        XCTAssertEqual(note.makeDisplayModeMenu().items.map(\.state), [.on, .off, .off, .off, .off, .off])
         XCTAssertEqual(note.noteContentController.hostingController.rootView.displayedFormat, "Plain text")
         XCTAssertEqual(note.displayModeButton?.title, "Plain text")
 
         item.richText = try richText(for: item.content, type: .rtf, data: rtf(item.content))
         note.update(from: item)
-        XCTAssertEqual(note.makeDisplayModeMenu().items.map(\.isEnabled), [true, true, false, true, false])
+        XCTAssertEqual(note.makeDisplayModeMenu().items.map(\.isEnabled), [true, true, false, false, true, false])
         XCTAssertEqual(note.displayModeButton?.title, "Plain text")
         try selectDesktopNoteDisplayMode(.richText([.rtf]), in: note)
         let view = try await displayedRichText(in: note, format: "RTF")
@@ -30,7 +31,7 @@ final class DesktopNoteFormattedTextTests: XCTestCase {
         XCTAssertTrue(displayedFont.fontDescriptor.symbolicTraits.contains(.bold))
         XCTAssertTrue(view.isSelectable)
         XCTAssertFalse(view.isEditable)
-        XCTAssertEqual(note.makeDisplayModeMenu().items.map(\.state), [.off, .off, .off, .on, .off])
+        XCTAssertEqual(note.makeDisplayModeMenu().items.map(\.state), [.off, .off, .off, .off, .on, .off])
         XCTAssertEqual(note.noteContentController.hostingController.rootView.displayedFormat, "RTF")
         XCTAssertEqual(note.displayModeButton?.title, "RTF")
 
@@ -39,7 +40,7 @@ final class DesktopNoteFormattedTextTests: XCTestCase {
         XCTAssertEqual(note.displayMode, .richText([.rtf]))
         XCTAssertEqual(note.noteContentController.hostingController.rootView.displayedFormat, "Plain text")
         XCTAssertEqual(note.displayModeButton?.title, "Plain text")
-        XCTAssertEqual(note.makeDisplayModeMenu().items.map(\.isEnabled), [true, true, false, false, false])
+        XCTAssertEqual(note.makeDisplayModeMenu().items.map(\.isEnabled), [true, true, false, false, false, false])
     }
 
     func testCanSwitchBetweenAllAvailableFormatsOfTheSameClipboardItem() async throws {
@@ -55,7 +56,7 @@ final class DesktopNoteFormattedTextTests: XCTestCase {
         defer { note.close() }
         _ = try await displayedRichText(in: note, format: "RTFD")
         XCTAssertEqual(note.displayMode, .richText([.rtfd]))
-        XCTAssertEqual(note.makeDisplayModeMenu().items.map(\.isEnabled), Array(repeating: true, count: 5))
+        XCTAssertEqual(note.makeDisplayModeMenu().items.map(\.isEnabled), Array(repeating: true, count: 6))
 
         try selectDesktopNoteDisplayMode(.richText([.rtf]), in: note)
         _ = try await displayedRichText(in: note, format: "RTF")
@@ -69,7 +70,7 @@ final class DesktopNoteFormattedTextTests: XCTestCase {
         XCTAssertEqual(rendered, "Note")
         try selectDesktopNoteDisplayMode(.plainText, in: note)
         XCTAssertEqual(note.displayModeButton?.title, "Plain text")
-        XCTAssertEqual(note.makeDisplayModeMenu().items.map(\.state), [.on, .off, .off, .off, .off])
+        XCTAssertEqual(note.makeDisplayModeMenu().items.map(\.state), [.on, .off, .off, .off, .off, .off])
     }
 
     func testInitialDisplayStaysSelectedAndMarkdownCanBeForcedForPlainText() async throws {
@@ -165,13 +166,13 @@ final class DesktopNoteFormattedTextTests: XCTestCase {
         let source = try richText(for: plain, type: .html, data: Data(html.utf8))
         let metadata = ClipMetadata(sourceURI: "https://example.org/article")
         let note = DesktopNotePanel(
-            item: ClipItem(content: plain, metadata: metadata, richText: source), screenFrame: screen, displayMode: nil
+            item: ClipItem(content: plain, metadata: metadata, richText: source),
+            screenFrame: screen, displayMode: .richText([.html])
         )
         defer { note.close() }
         let available = try XCTUnwrap(NSScreen.main?.visibleFrame)
         note.setFrameTopLeftPoint(NSPoint(x: available.minX + 40, y: available.maxY - 40))
         let view = try await waitForDesktopNoteWebView(in: note, format: "HTML")
-        for _ in 0..<50 where note.displayMode == nil { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(note.displayMode, .richText([.html]))
         let rendered = try await view.evaluateJavaScript("document.body.innerText") as? String
         XCTAssertEqual(rendered?.contains("Image description"), true)
@@ -282,10 +283,10 @@ final class DesktopNoteFormattedTextTests: XCTestCase {
         )
         defer { note.close() }
         note.orderFrontRegardless()
-        for _ in 0..<150 where note.displayModeButton?.title != "HTML" {
+        for _ in 0..<150 where note.displayModeButton?.title != DesktopNoteDisplayMode.fitHTML.label {
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertEqual(note.displayModeButton?.title, "HTML")
+        XCTAssertEqual(note.displayModeButton?.title, DesktopNoteDisplayMode.fitHTML.label)
         let view = try await waitForDesktopNoteWebView(in: note, format: "Markdown")
         let visible = try await view.evaluateJavaScript("document.body.innerText") as? String
         XCTAssertEqual(visible, "Visible clipboard text")
@@ -339,18 +340,6 @@ final class DesktopNoteFormattedTextTests: XCTestCase {
         try sendDesktopNoteMouseGesture(to: note, at: try desktopNoteBodyPoint(in: note, x: 29))
         XCTAssertEqual(note.displayModeButton?.title, "Plain text")
         XCTAssertEqual(opened.count, 2)
-    }
-
-    func testRelativeMarkdownImageUsesTheRemoteImageControlOnlyInFormattedMode() {
-        let text = "![Diagram](figure.png)"
-        let metadata = ClipMetadata(sourceURI: "https://example.org/page")
-        let item = ClipItem(content: text, metadata: metadata)
-        let mode = DesktopNoteContent(item: item, displayMode: nil) { _ in }
-        XCTAssertEqual(mode.displayedFormat, "Markdown")
-        XCTAssertTrue(mode.offersRemoteImages)
-        let plain = DesktopNoteContent(item: item, displayMode: .plainText) { _ in }
-        XCTAssertEqual(plain.displayedFormat, "Plain text")
-        XCTAssertFalse(plain.offersRemoteImages)
     }
 
     func testFormattedDisplayPrefersTheOriginalFormatAndAllowsPlainTextOverride() async throws {
@@ -421,7 +410,9 @@ extension DesktopNoteFormattedTextTests {
         <p id="custom-size" style="font-size: 15px">Source size.</p>
         """
         let source = try richText(for: text, type: .html, data: Data(html.utf8))
-        let note = DesktopNotePanel(item: ClipItem(content: text, richText: source), screenFrame: screen)
+        let note = DesktopNotePanel(
+            item: ClipItem(content: text, richText: source), screenFrame: screen, displayMode: .richText([.html])
+        )
         defer { note.close() }
         let view = try await waitForDesktopNoteWebView(in: note, format: "HTML")
         let familyResult = try await view.evaluateJavaScript("""

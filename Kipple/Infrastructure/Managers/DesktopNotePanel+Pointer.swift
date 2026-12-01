@@ -289,7 +289,7 @@ extension DesktopNotePanel {
             let pointer = convertPoint(toScreen: point)
             self.pointerGesture = nil
             if didDrag {
-                growToFitAfterMoving()
+                fitAfterMoving()
                 onPlacementChange?()
             } else if editor == nil {
                 noteContentController.clearSelection()

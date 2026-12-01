@@ -4,21 +4,28 @@ import libxml2
 enum DesktopNoteDisplayMode: Codable, Equatable {
     case plainText
     case markdown
+    case fitHTML
     case richText(Set<DesktopNoteFormattedText.Format>)
 
-    static let menuFormats: [Self] = [.plainText, .markdown, .richText([.html]), .richText([.rtf]), .richText([.rtfd])]
+    static let menuFormats: [Self] = [
+        .plainText, .markdown, .richText([.html]), .fitHTML, .richText([.rtf]), .richText([.rtfd])
+    ]
 
-    var label: String {
+    @MainActor var label: String {
         switch self {
         case .plainText: "Plain text"
         case .markdown: "Markdown"
+        case .fitHTML: AppSettings.shared.localizedString("HTML (Fit to Note)")
         case .richText(let formats): DesktopNoteFormattedText.Format.label(for: formats)
         }
     }
 
     var richFormats: Set<DesktopNoteFormattedText.Format>? {
-        if case .richText(let formats) = self { return formats }
-        return nil
+        switch self {
+        case .fitHTML: [.html]
+        case .richText(let formats): formats
+        case .plainText, .markdown: nil
+        }
     }
 }
 
@@ -42,6 +49,10 @@ enum DesktopNoteFormattedText {
             case .rtf: .rtf
             case .html: .html
             }
+        }
+
+        func isAvailable(in item: [String: Data]) -> Bool {
+            item[pasteboardType.rawValue] != nil || (self == .html && ClipboardRichText.hasRasterImage(in: item))
         }
 
         static func label(for formats: Set<Self>) -> String {
@@ -97,9 +108,9 @@ enum DesktopNoteFormattedText {
             if let (text, format) = readNative(item, formats: request.formats) {
                 append(text, to: native)
                 formats.insert(format)
-            } else if request.formats.contains(.html), let data = item[NSPasteboard.PasteboardType.html.rawValue],
+            } else if request.formats.contains(.html), Format.html.isAvailable(in: item),
                       let markup = await Task.detached(priority: .userInitiated, operation: {
-                          DesktopNoteHTML.prepare(data)
+                          DesktopNoteHTML.prepare(item)
                       }).value {
                 appendNativePart(native, formats: formats, to: &parts)
                 native = NSMutableAttributedString(string: "")
@@ -193,7 +204,90 @@ private final class DesktopNoteImageCell: NSTextAttachmentCell {
     }
 }
 
-private enum DesktopNoteHTML {
+enum DesktopNoteHTML {
+    static let fitLayoutScript = """
+    const fitHTMLToNote = (root, body) => {
+        const previewStyle = document.head.querySelector('style');
+        const presentation = new Set([
+            'style', 'width', 'height', 'align', 'valign', 'nowrap', 'border', 'cellpadding', 'cellspacing',
+            'hspace', 'vspace', 'bgcolor', 'background', 'face', 'size', 'color', 'text', 'link', 'vlink', 'alink',
+            'marginwidth', 'marginheight', 'leftmargin', 'rightmargin', 'topmargin', 'bottommargin'
+        ]);
+        const tableParts = 'table, caption, colgroup, col, thead, tbody, tfoot, tr, th, td';
+        // Read emphasis, colors and visibility before discarding the source layout rules.
+        const styles = [root, body, ...body.querySelectorAll('*')]
+            .filter(el => el instanceof HTMLElement)
+            .map(el => {
+                const css = getComputedStyle(el);
+                const table = el.matches(tableParts) ? el.closest('table') : null;
+                const border = table && css.borderStyle !== 'none'
+                    ? {borderStyle: css.borderStyle, borderColor: css.borderColor, borderWidth: css.borderWidth} : null;
+                const backgroundPaint = table && css.backgroundImage !== 'none' && css.backgroundClip !== 'text'
+                    ? css.background || null : null;
+                // Text with paint such as a clipped gradient still needs a readable fallback color.
+                const foreground = css.color;
+                const clear = foreground === 'transparent' || foreground.endsWith('/ 0)') ||
+                    (foreground.startsWith('rgba(') && foreground.endsWith(', 0)'));
+                return {
+                    el, table, border, backgroundPaint, borderCollapse: el === table ? css.borderCollapse : null,
+                    hidden: css.display === 'none' || css.contentVisibility === 'hidden',
+                    block: /^(block|flow-root|(?:inline-)?(?:flex|grid)|-webkit-box)$/.test(css.display),
+                    visibility: css.visibility, weight: Number(css.fontWeight), italic: css.fontStyle,
+                    decoration: css.textDecorationLine, color: clear ? null : foreground,
+                    background: css.backgroundClip === 'text' ? null : css.backgroundColor
+                };
+            });
+        for (const sheet of document.querySelectorAll('style')) if (sheet !== previewStyle) sheet.remove();
+        const fittedStyle = document.createElement('style');
+        fittedStyle.textContent = `
+            body { line-height: 1.45; }
+            h1, h2, h3, h4, h5, h6 { margin: 0 0 5px; line-height: 1.25; }
+            p, ul, ol, dl, pre, .kipple-table-scroll { margin: 0 0 8px; }
+            ul, ol { padding-inline-start: 2em; }
+            blockquote, dd { margin-inline: 1em 0; }
+            pre { white-space: pre-wrap; }
+            img { max-width: min(100%, var(--kipple-preview-width)); }
+            svg, math { max-width: 100%; }
+            th img, td img { max-width: min(100%, calc(var(--kipple-preview-width) - 14px)); }
+            .kipple-table-scroll { max-width: 100%; overflow-x: auto; }
+            table { width: max-content; border-collapse: collapse; border-spacing: 0; }
+            th, td { border: 1px solid GrayText; padding: 3px 6px; text-align: start; }
+            :is(th, td)[rowspan] { vertical-align: top; }
+        `;
+        document.head.append(fittedStyle);
+        const borderedTables = new Set(styles.filter(({border}) => border).map(({table}) => table));
+        for (const info of styles) {
+            const {el, hidden, block, visibility, weight, italic, decoration, table, border, borderCollapse} = info;
+            for (const name of el.getAttributeNames()) if (presentation.has(name)) el.removeAttribute(name);
+            if (hidden) el.style.display = 'none';
+            else if (block && (el.matches('span, a') || el.localName.includes('-'))) el.style.display = 'block';
+            el.style.visibility = visibility;
+            if (weight >= 600) el.style.fontWeight = weight;
+            if (italic !== 'normal') el.style.fontStyle = italic;
+            if (decoration !== 'none') el.style.textDecorationLine = decoration;
+            if (border) Object.assign(el.style, border);
+            else if (borderedTables.has(table) && el.matches('th, td')) el.style.borderStyle = 'none';
+            if (borderedTables.has(el)) el.style.borderCollapse = borderCollapse;
+        }
+        // Keep default text adaptive to the system appearance. In colored sections, preserve descendant colors too.
+        const colored = new Set();
+        const sourceColors = styles.filter(({el, color, background, backgroundPaint}) => {
+            const css = getComputedStyle(el);
+            const changesForeground = color !== null && css.color !== color;
+            const changesBackground = backgroundPaint !== null ||
+                (background !== null && css.backgroundColor !== background);
+            if (!changesForeground && !changesBackground && !colored.has(el.parentElement)) return false;
+            colored.add(el);
+            return true;
+        });
+        for (const {el, color, background, backgroundPaint} of sourceColors) {
+            if (color !== null) el.style.color = color;
+            if (backgroundPaint !== null) el.style.background = backgroundPaint;
+            if (background !== null) el.style.backgroundColor = background;
+        }
+    };
+    """
+
     private static let removedElements: Set<String> = [
         "applet", "base", "embed", "frame", "frameset", "iframe", "link", "meta",
         "noscript", "object", "script", "template", "audio", "video", "source", "track"
@@ -201,6 +295,15 @@ private enum DesktopNoteHTML {
     private static let embeddedImagePrefixes = [
         "data:image/png;base64,", "data:image/jpeg;base64,", "data:image/gif;base64,", "data:image/webp;base64,"
     ]
+
+    static func prepare(_ item: [String: Data]) -> String? {
+        if let data = item[NSPasteboard.PasteboardType.html.rawValue], let markup = prepare(data) { return markup }
+        let tiff = item[NSPasteboard.PasteboardType.tiff.rawValue]
+        let png = item[NSPasteboard.PasteboardType.png.rawValue].flatMap { $0.isEmpty ? nil : $0 }
+            ?? tiff.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }
+        guard let png, !png.isEmpty else { return nil }
+        return "<img src=\"data:image/png;base64,\(png.base64EncodedString())\" alt=\"\">"
+    }
 
     static func prepare(_ data: Data) -> String? {
         guard let count = Int32(exactly: data.count), count > 0 else { return nil }

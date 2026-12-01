@@ -6,6 +6,11 @@ struct ClipboardRichText: Codable, Equatable, Sendable {
     let items: [[String: Data]]
 
     private static let supportedTypes: [NSPasteboard.PasteboardType] = [.rtf, .rtfd, .html]
+    private static let rasterTypes: [NSPasteboard.PasteboardType] = [.png, .tiff]
+
+    static func hasRasterImage(in item: [String: Data]) -> Bool {
+        rasterTypes.contains { item[$0.rawValue]?.isEmpty == false }
+    }
 
     @MainActor
     init?(pasteboard: NSPasteboard, text: String? = nil) {
@@ -14,14 +19,18 @@ struct ClipboardRichText: Codable, Equatable, Sendable {
         var items: [[String: Data]] = []
         var hasFormatting = false
         for entry in entries {
-            guard let plainText = entry.string(forType: .string) else { return nil }
-            var data = [NSPasteboard.PasteboardType.string.rawValue: Data(plainText.utf8)]
-            for type in Self.supportedTypes {
+            let plainText = entry.string(forType: .string)
+            var data: [String: Data] = [:]
+            if let plainText { data[NSPasteboard.PasteboardType.string.rawValue] = Data(plainText.utf8) }
+            // Images copied as a separate item may have no plain-text representation of their own.
+            let types = plainText?.isEmpty == false ? Self.supportedTypes : Self.supportedTypes + Self.rasterTypes
+            for type in types {
                 if let value = entry.data(forType: type) {
                     data[type.rawValue] = value
                     hasFormatting = true
                 }
             }
+            guard !data.isEmpty else { return nil }
             items.append(data)
         }
         guard hasFormatting else { return nil }
@@ -37,7 +46,7 @@ struct ClipboardRichText: Codable, Equatable, Sendable {
         if let richText = item.richText, richText.text == item.content, !richText.items.isEmpty {
             entries = richText.items.map { data in
                 let entry = NSPasteboardItem()
-                for type in supportedTypes + [.string] {
+                for type in supportedTypes + rasterTypes + [.string] {
                     if let value = data[type.rawValue] { entry.setData(value, forType: type) }
                 }
                 return entry

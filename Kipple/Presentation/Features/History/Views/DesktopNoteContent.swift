@@ -17,7 +17,11 @@ struct DesktopNoteContent: View {
     static let windowBorderInset: CGFloat = 6
     static let colorStripWidth: CGFloat = 7
     static let headerTopInset: CGFloat = 14
-    static let maximumAutomaticWidth: CGFloat = 420
+    static let automaticWidthCeiling: CGFloat = 960
+
+    static func maximumAutomaticWidth(screenWidth: CGFloat, minimumWidth: CGFloat) -> CGFloat {
+        min(screenWidth, max(minimumWidth, min(automaticWidthCeiling, floor(screenWidth / 2))))
+    }
 
     let item: ClipItem
     let displayMode: DesktopNoteDisplayMode?
@@ -28,7 +32,6 @@ struct DesktopNoteContent: View {
     var formattedDocument: DesktopNoteFormattedText.Document?
     var showsBody = true
     var selectionRevision = 0
-    var allowsRemoteImages = false
     var openURL: OpenURLAction?
     var measurementID = UUID()
     var onDocumentLayout: ((DesktopNotePreviewLayout, UUID) -> Void)?
@@ -40,7 +43,7 @@ struct DesktopNoteContent: View {
         self.copyLink = copyLink
         let forcingMarkdown = displayMode == .markdown
         markdown = displayMode == nil || forcingMarkdown
-            ? DesktopNoteMarkdown(source: item.content, baseURL: item.metadata?.sourceWebURL, forced: forcingMarkdown)
+            ? DesktopNoteMarkdown(source: item.content, forced: forcingMarkdown)
             : nil
         let isLongPlainText = markdown == nil && item.content.utf16.count > DesktopNoteLongText.sizingCharacterLimit
         longText = isLongPlainText ? item.content : nil
@@ -61,13 +64,13 @@ struct DesktopNoteContent: View {
         guard let formats = mode.richFormats else { return true }
         guard let richText else { return false }
         return formats.allSatisfy { format in
-            richText.items.contains { $0[format.pasteboardType.rawValue] != nil }
+            richText.items.contains { format.isAvailable(in: $0) }
         }
     }
 
     var combinedRichMode: DesktopNoteDisplayMode? {
         let formats = Set(richText?.items.compactMap { item in
-            DesktopNoteFormattedText.Format.allCases.first { item[$0.pasteboardType.rawValue] != nil }
+            DesktopNoteFormattedText.Format.allCases.first { $0.isAvailable(in: item) }
         } ?? [])
         return formats.count > 1 ? .richText(formats) : nil
     }
@@ -82,8 +85,13 @@ struct DesktopNoteContent: View {
 
     var usesMarkdown: Bool { showsBody && formattedDocument == nil && markdown != nil }
 
+    var fitsHTML: Bool {
+        if let displayMode { return displayMode == .fitHTML }
+        return formattedDocument?.formats == [.html]
+    }
+
     var displayedMode: DesktopNoteDisplayMode {
-        if showsBody, let formattedDocument { return .richText(formattedDocument.formats) }
+        if showsBody, let formattedDocument { return fitsHTML ? .fitHTML : .richText(formattedDocument.formats) }
         return usesMarkdown ? .markdown : .plainText
     }
 
@@ -91,10 +99,6 @@ struct DesktopNoteContent: View {
 
     func minimumHeight(at width: CGFloat) -> CGFloat {
         ceil(headerHeight(at: width)) + Self.controlsHeight + 40
-    }
-
-    var offersRemoteImages: Bool {
-        usesMarkdown && !allowsRemoteImages && markdown?.hasRemoteImages == true
     }
 
     var body: some View {
@@ -201,10 +205,10 @@ struct DesktopNoteContent: View {
     }
 
     func fittedWidth(forBodyWidth bodyWidth: CGFloat, minimum: CGFloat, screenWidth: CGFloat) -> CGFloat {
-        let maximum = min(Self.maximumAutomaticWidth, screenWidth)
+        let maximum = Self.maximumAutomaticWidth(screenWidth: screenWidth, minimumWidth: minimum)
         let headerWidth = NSHostingController(rootView: header)
             .sizeThatFits(in: NSSize(width: maximum, height: .infinity)).width
-        return min(screenWidth, max(minimum, min(maximum, ceil(max(headerWidth, bodyWidth)))))
+        return min(maximum, max(minimum, ceil(max(headerWidth, bodyWidth))))
     }
 
     private func sourceIcon(_ symbol: String) -> some View {
@@ -216,7 +220,7 @@ struct DesktopNoteContent: View {
 
     // Markdown is laid out asynchronously, so start with its visible text before measuring the rendered view.
     func estimatedWindowSize(in screenFrame: NSRect, minimumWidth: CGFloat) -> NSSize {
-        let maxWidth = min(Self.maximumAutomaticWidth, screenFrame.width)
+        let maxWidth = Self.maximumAutomaticWidth(screenWidth: screenFrame.width, minimumWidth: minimumWidth)
         let text = String((longText ?? sizingText).prefix(DesktopNoteLongText.sizingCharacterLimit))
         let sizing = NSHostingController(rootView: VStack(alignment: .leading, spacing: 0) {
             header
@@ -260,7 +264,8 @@ struct DesktopNoteContent: View {
         } else if let document = formattedDocument {
             if document.parts.count == 1, case .html(let markup, _) = document.parts[0].content {
                 DesktopNoteWebPreview(
-                    page: .init(markup: markup, baseURL: sourceURL, font: historyFont), onLayout: reportWebLayout,
+                    page: .init(markup: markup, baseURL: sourceURL, font: historyFont, fitsHTML: fitsHTML),
+                    onLayout: reportWebLayout,
                     onHTMLValidation: { onHTMLValidation?(0, $0, measurementID) }, measurementID: measurementID
                 )
                 .padding(.leading, Self.colorStripWidth)
@@ -269,7 +274,7 @@ struct DesktopNoteContent: View {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(document.parts.indices, id: \.self) { index in
                             DesktopNoteFormattedPart(
-                                part: document.parts[index], font: historyFont, baseURL: sourceURL,
+                                part: document.parts[index], font: historyFont, baseURL: sourceURL, fitsHTML: fitsHTML,
                                 measurementID: measurementID, onPreferredWidth: reportPreferredWidth
                             ) {
                                 onHTMLValidation?(index, $0, measurementID)
@@ -280,8 +285,7 @@ struct DesktopNoteContent: View {
             }
         } else if let markdown {
             DesktopNoteWebPreview(
-                page: .init(markup: markdown.html, baseURL: sourceURL, font: historyFont,
-                            isMarkdown: true, allowsRemoteImages: allowsRemoteImages),
+                page: .init(markup: markdown.html, baseURL: sourceURL, font: historyFont, isMarkdown: true),
                 onLayout: reportWebLayout, measurementID: measurementID
             )
             .padding(.leading, Self.colorStripWidth)
@@ -336,6 +340,7 @@ private struct DesktopNoteFormattedPart: View {
     let part: DesktopNoteFormattedText.Part
     let font: NSFont
     let baseURL: URL?
+    let fitsHTML: Bool
     let measurementID: UUID
     let onPreferredWidth: (CGFloat) -> Void
     let onHTMLValidation: (Bool) -> Void
@@ -349,9 +354,11 @@ private struct DesktopNoteFormattedPart: View {
                     apply($0, inset: 0)
                 }
             case .html(let markup, _):
-                DesktopNoteWebPreview(page: .init(markup: markup, baseURL: baseURL, font: font), onLayout: {
-                    apply($0, inset: DesktopNoteContent.colorStripWidth)
-                }, onHTMLValidation: onHTMLValidation, measurementID: measurementID)
+                DesktopNoteWebPreview(
+                    page: .init(markup: markup, baseURL: baseURL, font: font, fitsHTML: fitsHTML),
+                    onLayout: { apply($0, inset: DesktopNoteContent.colorStripWidth) },
+                    onHTMLValidation: onHTMLValidation, measurementID: measurementID
+                )
                 .padding(.leading, DesktopNoteContent.colorStripWidth)
             }
         }

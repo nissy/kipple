@@ -53,6 +53,7 @@
 "Copy the same text three times within five seconds in another app." = "外部アプリで同じテキストを5秒以内に3回連続でコピーします。";
 "Plain Text" = "プレーンテキスト";
 "Markdown" = "Markdown";
+"HTML (Fit to Note)" = "HTML（付箋に合わせる）";
 "No Note Color" = "色なし";
 "Yellow Note Color" = "黄色";
 "Orange Note Color" = "オレンジ";
@@ -264,7 +265,6 @@
 "Registered" = "初回登録";
 "Content changes are saved as plain text." = "本文を変更すると、書式なしテキストとして保存されます。";
 "Saving will remove formatting. Select Save to continue." = "書式が失われます。続けるには「保存」を選んでください。";
-"Load External Images" = "外部画像を読み込む";
 "Enter a title of up to 120 characters." = "タイトルは120文字以内で入力してください。";
 "Enter some content." = "本文を入力してください。";
 "Another history item already has this content." = "同じ本文を持つ項目が履歴にあります。";

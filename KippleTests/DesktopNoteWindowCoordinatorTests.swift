@@ -63,7 +63,7 @@ final class DesktopNoteWindowCoordinatorTests: XCTestCase {
         await coordinator.toggle(item.id, on: screen)
         let note = try XCTUnwrap(NSApp.windows.first { $0.title == title } as? DesktopNotePanel)
         defer { note.close() }
-        _ = try await waitForDesktopNoteWebView(in: note, format: "HTML")
+        _ = try await waitForDesktopNoteWebView(in: note, format: DesktopNoteDisplayMode.fitHTML.label)
         let toolbar = try XCTUnwrap(note.contentView?.subviews.compactMap { $0 as? NSStackView }.first)
         let copyButton = try XCTUnwrap(toolbar.views.first as? NSButton)
         XCTAssertEqual(copyButton.toolTip, AppSettings.shared.localizedString("Copy"))

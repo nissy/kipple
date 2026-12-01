@@ -118,6 +118,61 @@ final class DesktopNoteLayoutTests: XCTestCase {
         XCTAssertEqual(short.titleVisibility, .hidden)
     }
 
+    func testAutomaticWidthAdaptsToTheWorkAreaAndReducesWrappingOnWiderScreens() {
+        let item = ClipItem(content: String(repeating: "A long phrase that can wrap onto the next line. ", count: 9))
+        let smallArea = NSRect(x: -760, y: 25, width: 760, height: 540)
+        let largeArea = NSRect(x: 0, y: -200, width: 1600, height: 900)
+        let narrow = DesktopNotePanel(item: item, screenFrame: smallArea, displayMode: .plainText)
+        let wide = DesktopNotePanel(item: item, screenFrame: largeArea, displayMode: .plainText)
+        defer { [narrow, wide].forEach { $0.close() } }
+
+        XCTAssertLessThanOrEqual(narrow.frame.width, 380)
+        XCTAssertGreaterThan(wide.frame.width, 700)
+        XCTAssertLessThanOrEqual(wide.frame.width, 800)
+        XCTAssertLessThan(wide.frame.height, narrow.frame.height)
+        XCTAssertTrue(smallArea.contains(narrow.frame))
+        XCTAssertTrue(largeArea.contains(wide.frame))
+
+        let short = item.replacingContent(with: "Ready")
+        narrow.update(from: short)
+        wide.update(from: short)
+        XCTAssertEqual(narrow.frame.width, wide.frame.width)
+        XCTAssertLessThan(wide.frame.width, 380)
+    }
+
+    func testAutomaticWidthStaysInsideTheRightEdge() {
+        let item = ClipItem(content: "Short note")
+        let note = DesktopNotePanel(item: item, screenFrame: screenFrame, displayMode: .plainText)
+        defer { note.close() }
+        let top = screenFrame.maxY - 30
+        note.setFrameTopLeftPoint(NSPoint(x: screenFrame.maxX - note.frame.width, y: top))
+
+        note.update(from: item.replacingContent(with: String(repeating: "A longer line of text. ", count: 20)))
+
+        XCTAssertGreaterThan(note.frame.width, 400)
+        XCTAssertLessThanOrEqual(note.frame.width, 450)
+        XCTAssertEqual(note.frame.maxX, screenFrame.maxX)
+        XCTAssertEqual(note.frame.maxY, top)
+        XCTAssertTrue(screenFrame.contains(note.frame))
+    }
+
+    func testAutomaticNoteRefitsWhenTheWorkAreaChanges() throws {
+        let screen = try XCTUnwrap(NSScreen.main?.visibleFrame)
+        let smaller = NSRect(x: screen.minX, y: screen.minY, width: screen.width * 0.65, height: screen.height)
+        let item = ClipItem(content: String(repeating: "A paragraph with text that wraps to fit the note. ", count: 14))
+        let note = DesktopNotePanel(item: item, screenFrame: screen, displayMode: .plainText)
+        defer { note.close() }
+        let saved = NSRect(x: smaller.minX + 40, y: smaller.maxY - 300, width: floor(smaller.width / 2), height: 250)
+        note.restorePlacement(.init(frame: saved, color: .none, usesManualSize: false), in: smaller)
+        note.orderFrontRegardless()
+        NotificationCenter.default.post(name: NSWindow.didChangeScreenNotification, object: note)
+
+        XCTAssertGreaterThan(note.frame.width, saved.width)
+        XCTAssertLessThanOrEqual(note.frame.width, floor(screen.width / 2))
+        XCTAssertEqual(note.frame.maxY, saved.maxY)
+        XCTAssertTrue(screen.contains(note.frame))
+    }
+
     func testLongUnbrokenEmojiNoteKeepsAllTextSelectableInBothModes() throws {
         let text = String(repeating: "😀", count: 80_000)
         let pasteboard = NSPasteboard.withUniqueName()
@@ -276,6 +331,7 @@ final class DesktopNoteLayoutTests: XCTestCase {
         XCTAssertEqual(note.placement.color, .yellow)
         XCTAssertEqual(note.frame.minX, saved.minX)
         XCTAssertEqual(note.frame.maxY, saved.maxY)
+        XCTAssertLessThan(note.frame.width, saved.width)
         XCTAssertLessThan(note.frame.height, saved.height)
         XCTAssertNil(note.automaticSizeMenu(at: blank))
 

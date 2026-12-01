@@ -37,6 +37,14 @@ struct DesktopNotePlacement: Codable {
     let color: DesktopNoteColor
     let usesManualSize: Bool
 
+    static func fittedFrame(size: CGSize, anchoredTo frame: CGRect, minimum: CGSize, in area: CGRect) -> CGRect {
+        let width = min(max(size.width, minimum.width), area.width)
+        let height = min(max(size.height, minimum.height), area.height)
+        let x = min(max(frame.minX, area.minX), area.maxX - width)
+        let y = min(max(frame.maxY - height, area.minY), area.maxY - height)
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
     static func load(from defaults: UserDefaults) -> [UUID: Self] {
         guard let data = defaults.data(forKey: defaultsKey) else { return [:] }
         return (try? JSONDecoder().decode([UUID: Self].self, from: data)) ?? [:]

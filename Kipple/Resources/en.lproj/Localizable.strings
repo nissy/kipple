@@ -53,6 +53,7 @@
 "Copy the same text three times within five seconds in another app." = "Copy the same text three times within five seconds in another app.";
 "Plain Text" = "Plain Text";
 "Markdown" = "Markdown";
+"HTML (Fit to Note)" = "HTML (Fit to Note)";
 "No Note Color" = "No Color";
 "Yellow Note Color" = "Yellow";
 "Orange Note Color" = "Orange";
@@ -264,7 +265,6 @@
 "Registered" = "Registered";
 "Content changes are saved as plain text." = "Content changes are saved as plain text.";
 "Saving will remove formatting. Select Save to continue." = "Saving removes formatting. Choose Save to confirm.";
-"Load External Images" = "Load External Images";
 "Enter a title of up to 120 characters." = "Enter a title of up to 120 characters.";
 "Enter some content." = "Enter some content.";
 "Another history item already has this content." = "Another history item already has this content.";

@@ -8,7 +8,7 @@ final class DesktopNotePanel: NSPanel {
     static let toolbarItemSpace: CGFloat = 28
     let noteContentController: DesktopNoteContentController
     let colorStrip = NSView()
-    private let initialScreenFrame: NSRect
+    private var sizingScreenFrame: NSRect
     let onSave: ((String?, String?, Bool) async throws -> Void)?
     let onChangeCategory: ((ClipCategoryChange) async throws -> Void)?
     let openLink: (URL) -> Void
@@ -79,7 +79,7 @@ final class DesktopNotePanel: NSPanel {
     ) {
         var content = DesktopNoteContent(item: item, displayMode: displayMode, copyLink: copyLink)
         let size = content.estimatedWindowSize(in: screenFrame, minimumWidth: Self.minimumResizeWidth)
-        initialScreenFrame = screenFrame
+        sizingScreenFrame = screenFrame
         self.displayMode = displayMode ?? (content.formattingRequest == nil ? content.displayedMode : nil)
         self.onSave = onSave
         self.onChangeCategory = onChangeCategory
@@ -117,6 +117,10 @@ final class DesktopNotePanel: NSPanel {
                                   name: NSWindow.willStartLiveResizeNotification, object: self)
         notifications.addObserver(self, selector: #selector(didEndLiveResize),
                                   name: NSWindow.didEndLiveResizeNotification, object: self)
+        notifications.addObserver(self, selector: #selector(didChangeScreen),
+                                  name: NSWindow.didChangeScreenNotification, object: self)
+        notifications.addObserver(self, selector: #selector(didChangeScreen),
+                                  name: NSApplication.didChangeScreenParametersNotification, object: NSApp)
     }
 
     func update(from item: ClipItem) {
@@ -132,14 +136,12 @@ final class DesktopNotePanel: NSPanel {
 
     func restorePlacement(_ placement: DesktopNotePlacement, in screenFrame: NSRect) {
         selectedColor = placement.color
+        sizingScreenFrame = screenFrame
         usesSavedFrame = true
-        let saved = placement.frame
-        let width = min(max(saved.width, minSize.width), screenFrame.width)
-        let height = min(max(saved.height, minSize.height), screenFrame.height)
-        let x = min(max(saved.minX, screenFrame.minX), screenFrame.maxX - width)
-        let y = min(max(saved.maxY - height, screenFrame.minY), screenFrame.maxY - height)
-        if placement.usesManualSize { manualSize = NSSize(width: width, height: height) }
-        setFrame(NSRect(x: x, y: y, width: width, height: height), display: false)
+        let savedFrame = DesktopNotePlacement.fittedFrame(size: placement.frame.size, anchoredTo: placement.frame,
+                                                          minimum: minSize, in: screenFrame)
+        if placement.usesManualSize { manualSize = savedFrame.size }
+        setFrame(savedFrame, display: false)
     }
 
     func reloadPreview(for item: ClipItem, headerChanged: Bool = false, restoringSize: NSSize? = nil) {
@@ -149,7 +151,6 @@ final class DesktopNotePanel: NSPanel {
         var content = DesktopNoteContent(item: item, displayMode: displayMode, copyLink: previous.copyLink)
         content.showsBody = editor == nil
         configurePreviewCallbacks(for: &content)
-        content.allowsRemoteImages = sameSourceURL && item.content == previous.item.content && previous.allowsRemoteImages
         if restoringSize == nil { usesSavedFrame = false }
         measuredPreviewSize = nil
         title = HistoryItemPreviewContent.nonempty(item.title) ?? ""
@@ -395,12 +396,6 @@ final class DesktopNotePanel: NSPanel {
         updateControlLabels()
     }
 
-    func didLoadRemoteImages() {
-        usesSavedFrame = false
-        updateResizeLimits()
-        updateControlLabels()
-    }
-
     @objc private func didResize() {
         updateControlLabels()
         let content = noteContentController.hostingController.rootView
@@ -417,13 +412,12 @@ extension DesktopNotePanel {
             let content = noteContentController.hostingController.rootView
             guard content.measurementID == id else { return }
             let previousFrame = frame
-            if !usesSavedFrame, let width = layout.preferredWidth {
-                let screenWidth = availableFrame.width
-                let fitted = content.fittedWidth(forBodyWidth: width, minimum: minSize.width, screenWidth: screenWidth)
+            if let width = layout.preferredWidth {
                 let previousWidth = preferredPreviewWidth?.id == id ? (preferredPreviewWidth?.width ?? 0) : 0
-                let target = min(screenWidth, max(previousWidth, fitted))
-                preferredPreviewWidth = (id, target)
-                if target != frame.width {
+                let bodyWidth = max(previousWidth, width)
+                preferredPreviewWidth = (id, bodyWidth)
+                let target = content.fittedWidth(forBodyWidth: bodyWidth, minimum: minSize.width, screenWidth: availableFrame.width)
+                if !usesSavedFrame, target != frame.width {
                     resizeAutomatically(to: NSSize(width: target, height: frame.height))
                     if frame != previousFrame {
                         onPlacementChange?()
@@ -462,15 +456,46 @@ extension DesktopNotePanel {
     }
 
     private var availableFrame: NSRect {
-        (isVisible ? screen?.visibleFrame : nil) ?? initialScreenFrame
+        (isVisible ? screen?.visibleFrame : nil) ?? sizingScreenFrame
     }
 
     private func resizeAutomatically(to size: NSSize) {
-        let heightBelowTop = max(minSize.height, frame.maxY - availableFrame.minY)
+        let screen = availableFrame
+        let heightBelowTop = max(minSize.height, min(frame.maxY, screen.maxY) - screen.minY)
         resize(to: NSSize(width: size.width, height: min(size.height, heightBelowTop)))
     }
 
-    func growToFitAfterMoving() {
+    @objc private func didChangeScreen() {
+        if case .move = pointerGesture { return }
+        let previousFrame = frame
+        refitForScreenChange()
+        if frame != previousFrame { onPlacementChange?() }
+    }
+
+    private func refitForScreenChange() {
+        let screen = availableFrame
+        guard screen != sizingScreenFrame, editor == nil, manualSize == nil,
+              liveResizeStartSize == nil, !inLiveResize else { return }
+        sizingScreenFrame = screen
+        usesSavedFrame = false
+        updateResizeLimits()
+        let content = noteContentController.hostingController.rootView
+        var size: NSSize
+        if let preferred = preferredPreviewWidth, preferred.id == content.measurementID {
+            let width = content.fittedWidth(forBodyWidth: preferred.width, minimum: minSize.width, screenWidth: screen.width)
+            // A new viewport width will produce a new height measurement.
+            size = NSSize(width: width, height: frame.height)
+        } else {
+            size = content.estimatedWindowSize(in: screen, minimumWidth: minSize.width)
+        }
+        if let measured = measuredPreviewSize, measured.id == content.measurementID, measured.size.width == size.width {
+            size.height = measured.size.height
+        }
+        resizeAutomatically(to: size)
+    }
+
+    func fitAfterMoving() {
+        refitForScreenChange()
         let id = noteContentController.hostingController.rootView.measurementID
         guard editor == nil, manualSize == nil, let measurement = measuredPreviewSize, measurement.id == id,
               measurement.size.width == frame.width, measurement.size.height > frame.height else { return }
@@ -480,17 +505,9 @@ extension DesktopNotePanel {
     }
 
     private func resize(to requestedSize: NSSize) {
-        let screen = availableFrame
-        let size = NSSize(
-            width: min(max(requestedSize.width, minSize.width), screen.width),
-            height: min(max(requestedSize.height, minSize.height), screen.height)
-        )
-        guard size != frame.size else { return }
-        let origin = NSPoint(
-            x: min(frame.minX, screen.maxX - size.width),
-            y: max(frame.maxY - size.height, screen.minY)
-        )
-        setFrame(NSRect(origin: origin, size: size), display: true)
+        let targetFrame = DesktopNotePlacement.fittedFrame(size: requestedSize, anchoredTo: frame,
+                                                            minimum: minSize, in: availableFrame)
+        if targetFrame != frame { setFrame(targetFrame, display: true) }
     }
 
     private func updateResizeLimits() {

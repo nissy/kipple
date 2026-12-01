@@ -34,7 +34,7 @@ final class DesktopNoteResizeTests: XCTestCase {
         XCTAssertEqual(note.frame.maxY, start.maxY)
     }
 
-    func testEditAndExternalImageControlsFitInACompactNote() throws {
+    func testToolbarControlsFitInACompactMarkdownNote() throws {
         let item = ClipItem(content: "![Preview](https://example.com/image.png)")
         let note = DesktopNotePanel(
             item: item, screenFrame: screenFrame, displayMode: nil,
@@ -48,7 +48,7 @@ final class DesktopNoteResizeTests: XCTestCase {
         let close = try XCTUnwrap(note.closeButton)
         let closeFrame = close.convert(close.bounds, to: content)
         let visible = toolbar.views.filter { !$0.isHidden && $0.window === note }
-        XCTAssertEqual(visible.count, 6)
+        XCTAssertEqual(visible.count, 5)
         XCTAssertEqual(close.title, "")
         XCTAssertEqual(close.imagePosition, .imageOnly)
         XCTAssertEqual(close.alignmentRect(forFrame: close.frame).midY, toolbar.frame.midY, accuracy: 1)

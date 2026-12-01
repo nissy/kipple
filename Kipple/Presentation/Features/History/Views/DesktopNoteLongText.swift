@@ -75,7 +75,7 @@ struct DesktopNoteLongText: NSViewRepresentable {
 
     private static func preferredWidth(for text: NSAttributedString) -> CGFloat {
         let inset = HistoryItemPreviewContent.contentPadding * 2
-        let limit = DesktopNoteContent.maximumAutomaticWidth - inset - DesktopNoteContent.windowBorderInset
+        let limit = DesktopNoteContent.automaticWidthCeiling - inset - DesktopNoteContent.windowBorderInset
         let sample = NSRange(location: 0, length: min(text.length, sizingCharacterLimit))
         let storage = NSTextStorage(attributedString: text.attributedSubstring(from: sample))
         let manager = NSLayoutManager()

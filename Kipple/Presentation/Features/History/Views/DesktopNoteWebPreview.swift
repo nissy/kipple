@@ -7,10 +7,9 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
         let baseURL: URL?
         let font: NSFont
         var isMarkdown = false
-        var allowsRemoteImages = false
+        var fitsHTML = false
 
         @MainActor func document(renderID: String) -> String {
-            let imagePolicy = allowsRemoteImages ? "data: https: http:" : "data:"
             let padding = HistoryItemPreviewContent.contentPadding
             let leftPadding = padding - DesktopNoteContent.colorStripWidth
             let source = (baseURL?.absoluteString ?? "").replacingOccurrences(of: "&", with: "&amp;")
@@ -19,13 +18,15 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
             return """
             <!doctype html><html><head><meta charset="utf-8">
             <meta http-equiv="Content-Security-Policy" content="
-            default-src 'none'; style-src 'unsafe-inline'; img-src \(imagePolicy); base-uri 'none'; form-action 'none'">
+            default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
             <meta name="referrer" content="no-referrer">
             <meta name="kipple-render-id" content="\(renderID)">
             <meta name="kipple-source-url" content="\(source)">
             \(isMarkdown ? "<meta name=\"kipple-markdown\">" : "")
+            \(fitsHTML ? "<meta name=\"kipple-fit-html\">" : "")
             <style>
-            html { color-scheme: light dark; background: light-dark(#fff, #1e1e1e); }
+            html { color-scheme: light dark; background: light-dark(#fff, #1e1e1e);
+            --kipple-preview-width: calc(100vw - \(padding + leftPadding)px); }
             body { margin: 0 \(padding)px 8px \(leftPadding)px; color: CanvasText;
             background: transparent; overflow-wrap: anywhere; }
             img { max-width: 100%; height: auto; }
@@ -35,6 +36,7 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
             </html>
             """
         }
+
         @MainActor private var fontStyle: String {
             var familyNames = [font.familyName].compactMap { $0 }
             // Markdown keeps its existing font stack.
@@ -82,6 +84,18 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
     var measurementID: UUID?
     @Environment(\.openURL) private var openURL
     private static let websiteDataStore = WKWebsiteDataStore.nonPersistent()
+    private static let networkBlocker = Task<WKContentRuleList?, Never> { @MainActor in
+        do {
+            return try await WKContentRuleListStore.default().compileContentRuleList(
+                forIdentifier: "com.nissy.Kipple.DesktopNote.BlockNetwork",
+                encodedContentRuleList: #"[{"trigger":{"url-filter":"^[a-z]+://"},"action":{"type":"block"}}]"#
+            )
+        } catch {
+            // The document's CSP still prevents network loads if WebKit cannot compile the extra rule.
+            SystemDiagnostics.failure("desktopNoteNetworkBlocker", error: error)
+            return nil
+        }
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -119,10 +133,22 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
         view.resetInteractions()
         let renderID = UUID().uuidString
         coordinator.renderID = renderID
-        coordinator.navigation = view.loadHTMLString(page.document(renderID: renderID), baseURL: nil)
+        coordinator.navigation = nil
+        view.stopLoading()
+        Task { [weak coordinator, weak view, page] in
+            let rules = await Self.networkBlocker.value
+            guard let coordinator, let view, coordinator.renderID == renderID else { return }
+            if !coordinator.hasNetworkBlocker, let rules {
+                view.configuration.userContentController.add(rules)
+                coordinator.hasNetworkBlocker = true
+            }
+            coordinator.navigation = view.loadHTMLString(page.document(renderID: renderID), baseURL: nil)
+        }
     }
 
     static func dismantleNSView(_ view: DesktopNoteWebView, coordinator: Coordinator) {
+        coordinator.renderID = nil
+        coordinator.navigation = nil
         view.stopLoading()
         view.configuration.userContentController.removeScriptMessageHandler(forName: "note", contentWorld: .defaultClient)
     }
@@ -134,6 +160,7 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
         var navigation: WKNavigation?
         var measurementID: UUID?
         var renderID: String?
+        var hasNetworkBlocker = false
         var onLayout: (DesktopNotePreviewLayout) -> Void = { _ in }
         var onHTMLValidation: (Bool) -> Void = { _ in }
         var openLink: (URL) -> Void = { _ in }
@@ -222,8 +249,10 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
             return .allow
         }
     }
+}
 
-    private static let layoutScript = """
+private extension DesktopNoteWebPreview {
+    static let layoutScript = """
     (() => {
         const id = document.querySelector('meta[name="kipple-render-id"]')?.content;
         const send = value => window.webkit.messageHandlers.note.postMessage({id, ...value});
@@ -236,11 +265,16 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
             return sourceURL && URL.canParse(href, sourceURL) ? new URL(href, sourceURL).href : '';
         };
         const markdown = document.querySelector('meta[name="kipple-markdown"]');
+        const fittedHTML = document.querySelector('meta[name="kipple-fit-html"]');
+        const tableScrollClass = fittedHTML ? 'kipple-table-scroll' : 'table-scroll';
+        const tableScrollSelector = '.' + tableScrollClass;
         const root = document.documentElement;
-        if (markdown) {
+        \(DesktopNoteHTML.fitLayoutScript)
+        if (fittedHTML) fitHTMLToNote(root, body);
+        if (markdown || fittedHTML) {
             for (const table of body.querySelectorAll('table')) {
                 const wrapper = document.createElement('div');
-                wrapper.className = 'table-scroll';
+                wrapper.className = tableScrollClass;
                 table.before(wrapper);
                 wrapper.append(table);
             }
@@ -301,8 +335,18 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
                 element.style.setProperty('font-size', size + 'px', 'important');
             }
         };
-        const box = rect => [rect.x, rect.y, rect.width, rect.height];
-        const visible = rect => rect.width > 0 && rect.height > 0 && rect.bottom >= 0 && rect.top <= innerHeight;
+        const visibleBox = (rect, element) => {
+            if (rect.width <= 0 || rect.height <= 0 || rect.bottom < 0 || rect.top > innerHeight) return null;
+            let left = rect.left, right = rect.right;
+            let viewport = markdown || fittedHTML ? element.closest(tableScrollSelector) : null;
+            while (viewport) {
+                const edge = viewport.getBoundingClientRect().left + viewport.clientLeft;
+                left = Math.max(left, edge);
+                right = Math.min(right, edge + viewport.clientWidth);
+                viewport = viewport.parentElement?.closest(tableScrollSelector);
+            }
+            return right > left ? [left, rect.y, right - left, rect.height] : null;
+        };
         const intrinsicWidth = () => {
             const style = getComputedStyle(body);
             const margins = (parseFloat(style.marginLeft) || 0) + (parseFloat(style.marginRight) || 0);
@@ -333,15 +377,22 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
             const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
             const range = document.createRange();
             for (let text; lines.length < 4000 && (text = walker.nextNode()); ) {
-                if (!text.textContent.trim() || text.parentElement.closest('style, script')) continue;
+                const element = text.parentElement;
+                if (!text.textContent.trim() || element.closest('style, script')) continue;
+                if (fittedHTML && getComputedStyle(element).visibility !== 'visible') continue;
                 range.selectNodeContents(text);
-                for (const rect of range.getClientRects()) if (visible(rect)) lines.push(box(rect));
+                for (const rect of range.getClientRects()) {
+                    const box = visibleBox(rect, element);
+                    if (box) lines.push(box);
+                }
             }
             for (const el of body.querySelectorAll('a[href], img, input[type=checkbox], hr')) {
+                if (fittedHTML && getComputedStyle(el).visibility !== 'visible') continue;
                 for (const rect of el.getClientRects()) {
-                    if (!visible(rect)) continue;
-                    if (el.tagName === 'A') links.push({rect: box(rect), url: address(el)});
-                    lines.push(box(rect));
+                    const box = visibleBox(rect, el);
+                    if (!box) continue;
+                    if (el.tagName === 'A') links.push({rect: box, url: address(el)});
+                    lines.push(box);
                 }
             }
             const style = getComputedStyle(body);

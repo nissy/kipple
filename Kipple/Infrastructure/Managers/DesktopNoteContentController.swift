@@ -87,10 +87,6 @@ final class DesktopNoteContentController: NSViewController {
         guard let responder = view.window?.firstResponder as? NSView else { return nil }
         return webViews.first { responder === $0 || responder.isDescendant(of: $0) }
     }
-    private(set) lazy var remoteImagesButton = makeButton(
-        "photo", labelKey: "Load External Images", target: self, action: #selector(loadRemoteImages)
-    )
-
     init(rootView: DesktopNoteContent) {
         hostingController = NSHostingController(rootView: rootView)
         hostingController.sizingOptions = []
@@ -113,14 +109,14 @@ final class DesktopNoteContentController: NSViewController {
             previous.item.metadata?.sourceWebURL != content.item.metadata?.sourceWebURL || previous.displayMode != content.displayMode {
             for view in webViews { view.resetInteractions() }
         }
-        loadFormattingIfNeeded(for: content.formattingRequest)
+        // The alternate HTML layout must validate its own rendering, including previous fallbacks.
+        loadFormattingIfNeeded(for: content.formattingRequest, reloadHTML: previous.fitsHTML != content.fitsHTML)
         content.formattedDocument = formattedDocument
         hostingController.rootView = content
-        remoteImagesButton.isHidden = !content.offersRemoteImages
     }
 
-    private func loadFormattingIfNeeded(for request: DesktopNoteFormattedText.Request?) {
-        guard request != formattingRequest else { return }
+    private func loadFormattingIfNeeded(for request: DesktopNoteFormattedText.Request?, reloadHTML: Bool) {
+        guard reloadHTML || request != formattingRequest else { return }
         formattingTask?.cancel()
         formattingRequest = request
         formattedDocument = nil
@@ -163,14 +159,6 @@ final class DesktopNoteContentController: NSViewController {
         let travel = document.height - clip.bounds.height
         guard travel > 0 else { return 0 }
         return min(1, max(0, (clip.bounds.minY - document.minY) / travel))
-    }
-
-    @objc private func loadRemoteImages() {
-        var content = hostingController.rootView
-        guard content.offersRemoteImages else { return }
-        content.allowsRemoteImages = true
-        setContent(content)
-        (view.window as? DesktopNotePanel)?.didLoadRemoteImages()
     }
 
     func clearSelection() {
