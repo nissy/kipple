@@ -20,7 +20,7 @@ struct DesktopNoteContent: View {
     static let automaticWidthCeiling: CGFloat = 960
 
     static func maximumAutomaticWidth(screenWidth: CGFloat, minimumWidth: CGFloat) -> CGFloat {
-        min(screenWidth, max(minimumWidth, min(automaticWidthCeiling, floor(screenWidth / 4))))
+        min(screenWidth, max(minimumWidth, min(automaticWidthCeiling, floor(screenWidth / 3))))
     }
 
     let item: ClipItem
