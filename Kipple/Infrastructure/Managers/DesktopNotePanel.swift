@@ -137,10 +137,15 @@ final class DesktopNotePanel: NSPanel {
     func restorePlacement(_ placement: DesktopNotePlacement, in screenFrame: NSRect) {
         selectedColor = placement.color
         sizingScreenFrame = screenFrame
-        usesSavedFrame = true
-        let savedFrame = DesktopNotePlacement.fittedFrame(size: placement.frame.size, anchoredTo: placement.frame,
+        var size = placement.frame.size
+        if !placement.usesManualSize {
+            let maximum = DesktopNoteContent.maximumAutomaticWidth(screenWidth: screenFrame.width, minimumWidth: minSize.width)
+            size.width = min(size.width, maximum)
+        }
+        usesSavedFrame = size.width == placement.frame.width
+        let savedFrame = DesktopNotePlacement.fittedFrame(size: size, anchoredTo: placement.frame,
                                                           minimum: minSize, in: screenFrame)
-        if placement.usesManualSize { manualSize = savedFrame.size }
+        manualSize = placement.usesManualSize ? savedFrame.size : nil
         setFrame(savedFrame, display: false)
     }
 

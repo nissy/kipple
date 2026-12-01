@@ -87,11 +87,11 @@ extension DesktopNoteFormattedTextTests {
 
     func testAutomaticSizingFollowsTheRenderedFormatWhenSwitchingModes() async throws {
         let text = "**Format sizing**"
-        let html = Data("<div style='width:360px;height:180px'>HTML sizing</div>".utf8)
+        let html = Data("<div style='width:360px;max-width:100%;height:180px'>HTML sizing</div>".utf8)
         let rich = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 28)])
         let range = NSRange(location: 0, length: rich.length)
         let richData = try XCTUnwrap(rich.rtf(from: range, documentAttributes: [:]))
-        let attachment = try makeImageAttachment(width: 1_100, height: 320)
+        let attachment = try makeImageAttachment(width: 1_100, height: 450)
         let withImage = NSAttributedString(attachment: attachment)
         let rtfd = try XCTUnwrap(withImage.rtfd(
             from: NSRange(location: 0, length: withImage.length), documentAttributes: [:]
@@ -103,7 +103,8 @@ extension DesktopNoteFormattedTextTests {
 
         try selectDesktopNoteDisplayMode(.richText([.html]), in: note)
         let web = try await waitForDesktopNoteWebView(in: note, format: "HTML")
-        try await waitForNoteSize(note) { $0.width >= 400 && $0.height >= 220 }
+        let htmlWidth = min(400, try maximumAutomaticWidth(for: note))
+        try await waitForNoteSize(note) { $0.width >= htmlWidth && $0.height >= 220 }
         let htmlFrame = note.frame
         let visible = try await web.evaluateJavaScript("""
         (() => { const card = document.querySelector('div').getBoundingClientRect();
@@ -113,7 +114,7 @@ extension DesktopNoteFormattedTextTests {
 
         try selectDesktopNoteDisplayMode(.richText([.rtf]), in: note)
         _ = try await displayedRichText(in: note, format: "RTF")
-        try await waitForNoteSize(note) { $0.width > compact.width && $0.width < htmlFrame.width && $0.height < 130 }
+        try await waitForNoteSize(note) { $0.width > compact.width && $0.width <= htmlFrame.width && $0.height < 130 }
 
         try selectDesktopNoteDisplayMode(.richText([.rtfd]), in: note)
         _ = try await displayedRichText(in: note, format: "RTFD")
@@ -165,7 +166,8 @@ extension DesktopNoteFormattedTextTests {
         let blank = NSPoint(x: 235, y: 52)
         let menu = try XCTUnwrap(note.automaticSizeMenu(at: blank))
         menu.performActionForItem(at: 0)
-        try await waitForNoteSize(note) { $0.width >= 400 && $0.height >= 220 }
+        let htmlWidth = min(400, try maximumAutomaticWidth(for: note))
+        try await waitForNoteSize(note) { $0.width >= htmlWidth && $0.height >= 220 }
         XCTAssertFalse(note.placement.usesManualSize)
         XCTAssertEqual(note.frame.maxY, manual.maxY)
     }
@@ -187,7 +189,8 @@ extension DesktopNoteFormattedTextTests {
         let top = note.frame.maxY
 
         _ = try await waitForDesktopNoteWebView(in: note, format: "RTF · HTML")
-        try await waitForNoteSize(note) { $0.width >= 355 && $0.height >= 200 }
+        let htmlWidth = min(355, try maximumAutomaticWidth(for: note))
+        try await waitForNoteSize(note) { $0.width >= htmlWidth && $0.height >= 200 }
         XCTAssertEqual(note.frame.maxY, top)
     }
 }

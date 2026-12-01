@@ -65,11 +65,12 @@ final class DesktopNoteResizeTests: XCTestCase {
         item.metadata?.sourceURI = source
         var opened: [URL] = []
         let openLink: (URL) -> Void = { opened.append($0) }
-        let note = DesktopNotePanel(item: item, screenFrame: screenFrame, openLink: openLink)
+        let area = try XCTUnwrap(NSScreen.main?.visibleFrame)
+        let note = DesktopNotePanel(item: item, screenFrame: area, openLink: openLink)
+        note.setFrameTopLeftPoint(NSPoint(x: area.minX + 40, y: area.maxY - 40))
         note.makeKeyAndOrderFront(nil)
         defer { note.close() }
         let contentView = try XCTUnwrap(note.contentView)
-        let origin = note.frame.origin
         let minimumHeightWithSourceLink = note.minSize.height
         func clickAtSourceLink(expectsLink: Bool = true, horizontalOffset: CGFloat = 20) async throws {
             contentView.layoutSubtreeIfNeeded()
@@ -86,12 +87,13 @@ final class DesktopNoteResizeTests: XCTestCase {
             } else {
                 XCTAssertNil(note.sourceRegion?.window)
             }
+            let origin = note.frame.origin
             try sendDesktopNoteMouseGesture(to: note, at: point)
+            XCTAssertEqual(note.frame.origin, origin)
         }
 
         try await clickAtSourceLink()
         XCTAssertEqual(opened.map(\.absoluteString), [source])
-        XCTAssertEqual(note.frame.origin, origin)
 
         item.metadata?.sourceURI = "slack://channel?team=T123&id=C456"
         note.update(from: item)
