@@ -26,7 +26,7 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
             \(fitsHTML ? "<meta name=\"kipple-fit-html\">" : "")
             <style>
             html { color-scheme: light dark; background: light-dark(#fff, #1e1e1e);
-            --kipple-preview-width: calc(100vw - \(padding + leftPadding)px); }
+            --kipple-preview-width: calc(100cqw - \(padding + leftPadding)px); }
             body { margin: 0 \(padding)px 8px \(leftPadding)px; color: CanvasText;
             background: transparent; overflow-wrap: anywhere; }
             img { max-width: 100%; height: auto; }

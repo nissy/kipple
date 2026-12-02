@@ -47,13 +47,13 @@ struct SearchableFontPicker: View {
         }
         .popover(isPresented: $isShowingPopover) {
             VStack(spacing: 0) {
-                TextField("Search fonts…", text: $searchText)
+                TextField(appSettings.localizedString("Search fonts…"), text: $searchText)
                     .textFieldStyle(.roundedBorder)
                     .padding(8)
                 Divider()
                 let matches = filteredChoices
                 if matches.isEmpty {
-                    Text("No matching fonts")
+                    Text(verbatim: appSettings.localizedString("No matching fonts"))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {

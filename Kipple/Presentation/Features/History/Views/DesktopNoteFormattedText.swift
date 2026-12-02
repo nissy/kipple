@@ -240,6 +240,7 @@ enum DesktopNoteHTML {
         for (const sheet of document.querySelectorAll('style')) if (sheet !== previewStyle) sheet.remove();
         const fittedStyle = document.createElement('style');
         fittedStyle.textContent = `
+            html { container-type: inline-size; }
             body { line-height: 1.45; }
             h1, h2, h3, h4, h5, h6 { margin: 0 0 5px; line-height: 1.25; }
             p, ul, ol, dl, pre, .kipple-table-scroll { margin: 0 0 8px; }
