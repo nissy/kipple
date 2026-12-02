@@ -17,7 +17,6 @@ final class HistoryPopoverManager {
     private lazy var hostingController = NSHostingController<ClipboardItemPopover?>(rootView: nil)
     private weak var anchorView: NSView?
     private var hideWorkItem: DispatchWorkItem?
-    private var isPointerOverPanel = false
     private let pointerLocation: () -> CGPoint
 
     private var observers = Set<AnyCancellable>()
@@ -87,7 +86,6 @@ final class HistoryPopoverManager {
     func hide(ifAnchoredTo anchor: NSView? = nil) {
         guard anchor == nil || anchorView === anchor else { return }
         cancelScheduledHide()
-        isPointerOverPanel = false
         anchorView = nil
         if let panel, hostingController.rootView != nil {
             panel.orderOut(nil)
@@ -106,11 +104,12 @@ final class HistoryPopoverManager {
 
     private var isPointerInsidePanel: Bool {
         guard let panel, panel.isVisible else { return false }
-        return isPointerOverPanel || panel.frame.contains(pointerLocation())
+        return panel.frame.contains(pointerLocation())
     }
 
     private func updatePanelHover(_ hovering: Bool) {
-        isPointerOverPanel = hovering
+        // Tracking events can arrive after the pointer has crossed the panel again.
+        guard hovering == isPointerInsidePanel else { return }
         if hovering {
             cancelScheduledHide()
         } else {
