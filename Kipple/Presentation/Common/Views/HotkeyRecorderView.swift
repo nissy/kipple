@@ -8,19 +8,41 @@
 import SwiftUI
 import Carbon
 
+@MainActor
+private final class ShortcutRecording: ObservableObject {
+    static let shared = ShortcutRecording()
+    @Published private(set) var active: UUID?
+
+    func start(_ id: UUID) {
+        let shouldSuspend = active == nil
+        active = id
+        if shouldSuspend {
+            NotificationCenter.default.post(name: Notification.Name("SuspendGlobalHotkeyCapture"), object: nil)
+        }
+    }
+
+    func finish(_ id: UUID) {
+        guard active == id else { return }
+        active = nil
+        NotificationCenter.default.post(name: Notification.Name("ResumeGlobalHotkeyCapture"), object: nil)
+    }
+}
+
 struct HotkeyRecorderField: View {
     @Environment(\.isEnabled) private var isEnabled
     @Binding var keyCode: UInt16
     @Binding var modifierFlags: NSEvent.ModifierFlags
-    var onUnmodifiedKey: (() -> Void)?
+    var allowsRecording = true
+    var onMissingModifier: (() -> Void)?
     let onCommit: (UInt16, NSEvent.ModifierFlags) -> Void
-    @State private var isRecording = false
+    @ObservedObject private var recording = ShortcutRecording.shared
+    @State private var id = UUID()
+    private var isRecording: Bool { recording.active == id }
     
     var body: some View {
         HStack(spacing: 6) {
             Button {
-                isRecording = true
-                NotificationCenter.default.post(name: NSNotification.Name("SuspendGlobalHotkeyCapture"), object: nil)
+                recording.start(id)
             } label: {
                 Group {
                     if isRecording {
@@ -33,73 +55,39 @@ struct HotkeyRecorderField: View {
                 }
                 .frame(minWidth: 106)
             }
+            .disabled(!allowsRecording)
             .help("Click the shortcut field to change it. Clear disables the shortcut.")
             Button("Clear") {
                 guard isEnabled else { return }
                 keyCode = 0
                 modifierFlags = .init()
                 onCommit(0, [])
-                isRecording = false
-                NotificationCenter.default.post(
-                    name: NSNotification.Name("ResumeGlobalHotkeyCapture"),
-                    object: nil
-                )
+                recording.finish(id)
             }
             .buttonStyle(.borderless)
             .font(.caption)
             .disabled(shortcutText.isEmpty)
         }
-        .background(KeyEventHandler(isRecording: $isRecording) { code, flags in
-            if flags.isEmpty, let onUnmodifiedKey {
-                onUnmodifiedKey()
+        .background(KeyEventHandler(isRecording: Binding(
+            get: { isRecording }, set: { if !$0 { recording.finish(id) } }
+        )) { code, flags in
+            if flags.isDisjoint(with: KeyCombination.globalModifiers), let onMissingModifier {
+                onMissingModifier()
                 return
             }
             keyCode = code
             modifierFlags = flags
             onCommit(code, flags)
-        })
-        .onChange(of: isEnabled) { _, enabled in
-            if !enabled { isRecording = false }
+        }.disabled(!allowsRecording))
+        .onChange(of: isEnabled && allowsRecording) { _, enabled in
+            if !enabled { recording.finish(id) }
         }
-        .onChange(of: isRecording) { _, recording in
-            if !recording {
-                NotificationCenter.default.post(
-                    name: NSNotification.Name("ResumeGlobalHotkeyCapture"),
-                    object: nil
-                )
-            }
-        }
-        .onDisappear {
-            if isRecording {
-                isRecording = false
-            }
-            NotificationCenter.default.post(
-                name: NSNotification.Name("ResumeGlobalHotkeyCapture"),
-                object: nil
-            )
-        }
+        .onDisappear { recording.finish(id) }
     }
 
     private var shortcutText: String {
-        guard keyCode != 0 || !modifierFlags.isEmpty else { return "" }
-        var text = ""
-        if modifierFlags.contains(.control) { text += "⌃" }
-        if modifierFlags.contains(.option) { text += "⌥" }
-        if modifierFlags.contains(.shift) { text += "⇧" }
-        if modifierFlags.contains(.command) { text += "⌘" }
-        return text + (Self.keyNames[keyCode] ?? "[\(keyCode)]")
+        KeyCombination(keyCode: keyCode, modifiers: modifierFlags).displayName
     }
-
-    private static let keyNames: [UInt16: String] = [
-        0: "A", 1: "S", 2: "D", 3: "F", 4: "H", 5: "G", 6: "Z", 7: "X",
-        8: "C", 9: "V", 11: "B", 12: "Q", 13: "W", 14: "E", 15: "R",
-        16: "Y", 17: "T", 18: "1", 19: "2", 20: "3", 21: "4", 22: "6",
-        23: "5", 24: "=", 25: "9", 26: "7", 27: "-", 28: "8", 29: "0",
-        30: "]", 31: "O", 32: "U", 33: "[", 34: "I", 35: "P", 37: "L",
-        38: "J", 39: "'", 40: "K", 41: ";", 42: "\\", 43: ",", 44: "/",
-        45: "N", 46: "M", 47: ".", 48: "⇥", 49: "Space", 50: "`",
-        51: "⌫", 53: "⎋", 117: "⌦", 123: "←", 124: "→", 125: "↓", 126: "↑"
-    ]
 }
 
 struct KeyEventHandler: NSViewRepresentable {
@@ -118,14 +106,13 @@ struct KeyEventHandler: NSViewRepresentable {
             if isEnabled && isRecording {
                 onCommit(event.keyCode, event.modifierFlags.intersection([.command, .control, .option, .shift]))
                 isRecording = false
-                NotificationCenter.default.post(name: NSNotification.Name("ResumeGlobalHotkeyCapture"), object: nil)
                 return true
             }
             return false
         }
         view.onFocusLost = {
             if isRecording {
-                isRecording = false
+                DispatchQueue.main.async { isRecording = false }
             }
         }
     }
@@ -143,6 +130,7 @@ final class KeyCaptureView: NSView {
     var onFocusLost: (() -> Void)?
     var isActive = false {
         didSet {
+            guard oldValue != isActive else { return }
             if isActive {
                 window?.makeFirstResponder(self)
                 installLocalMonitor()

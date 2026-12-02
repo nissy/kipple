@@ -39,48 +39,16 @@ struct FontSettings: Codable, Equatable {
     
     // 利用可能なフォントを取得（存在チェック）
     func getAvailableFont() -> NSFont {
-        // Systemフォントの場合
-        if primaryFontName == "System" || primaryFontName == "system" {
-            return NSFont.systemFont(ofSize: primaryFontSize)
+        let fonts = fontList.compactMap { name in
+            name.lowercased() == "system"
+                ? NSFont.systemFont(ofSize: primaryFontSize)
+                : NSFont(name: name, size: primaryFontSize)
         }
-        
-        // フォールバックチェーンを持つフォントを作成
-        var fontNames: [String] = []
-        
-        // プライマリフォントが利用可能な場合は追加
-        if NSFont(name: primaryFontName, size: primaryFontSize) != nil {
-            fontNames.append(primaryFontName)
-        }
-        
-        // フォールバックフォントを追加
-        for fontName in fallbackFontNames where NSFont(name: fontName, size: primaryFontSize) != nil {
-            fontNames.append(fontName)
-        }
-        
-        // フォントが見つからない場合はシステムフォントを返す
-        if fontNames.isEmpty {
-            return NSFont.systemFont(ofSize: primaryFontSize)
-        }
-        
-        // 単一のフォントの場合はそのまま返す
-        if fontNames.count == 1 {
-            return NSFont(name: fontNames[0], size: primaryFontSize)!
-        }
-        
-        // 複数のフォントがある場合はフォントディスクリプタでカスケードリストを作成
-        let primaryFont = NSFont(name: fontNames[0], size: primaryFontSize)!
-        let fallbackDescriptors = fontNames.dropFirst().compactMap { fontName in
-            NSFontDescriptor(fontAttributes: [
-                .name: fontName,
-                .size: primaryFontSize
-            ])
-        }
-        
-        let descriptor = primaryFont.fontDescriptor.addingAttributes([
-            .cascadeList: fallbackDescriptors
-        ])
-        
-        return NSFont(descriptor: descriptor, size: primaryFontSize) ?? primaryFont
+        guard let primary = fonts.first else { return NSFont.systemFont(ofSize: primaryFontSize) }
+        let fallbacks = fonts.dropFirst().map(\.fontDescriptor)
+        guard !fallbacks.isEmpty else { return primary }
+        let descriptor = primary.fontDescriptor.addingAttributes([.cascadeList: fallbacks])
+        return NSFont(descriptor: descriptor, size: primaryFontSize) ?? primary
     }
     
     // フォント名リストから実際のフォントを構築
@@ -229,26 +197,20 @@ final class FontManager: ObservableObject {
         return baseHeight
     }
     
+    static func availableFontFamilies() -> [(fontName: String, familyName: String)] {
+        let fontManager = NSFontManager.shared
+        return fontManager.availableFontFamilies.compactMap { family in
+            guard !shouldExcludeFontFamily(family),
+                  let members = fontManager.availableMembers(ofFontFamily: family),
+                  let fontName = selectBestFontFromFamily(members) else { return nil }
+            return (fontName, family)
+        }
+    }
+
     // システムで利用可能なすべてのフォントを取得（メソッド名は互換性のため維持）
     static func availableMonospacedFonts() -> [String] {
-        let fontManager = NSFontManager.shared
-        let fontFamilies = fontManager.availableFontFamilies
-        
-        var fonts: [String] = []
-        
-        for family in fontFamilies {
-            if shouldExcludeFontFamily(family) {
-                continue
-            }
-            
-            if let members = fontManager.availableMembers(ofFontFamily: family),
-               let fontName = selectBestFontFromFamily(members) {
-                fonts.append(fontName)
-            }
-        }
-        
         // アルファベット順にソート
-        return fonts.sorted { a, b in
+        return availableFontFamilies().map(\.fontName).sorted { a, b in
             // 日本語フォントを優先的に表示
             let aIsJapanese = isJapaneseFont(a)
             let bIsJapanese = isJapaneseFont(b)

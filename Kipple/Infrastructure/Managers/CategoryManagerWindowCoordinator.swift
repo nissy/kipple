@@ -7,6 +7,7 @@
 
 import SwiftUI
 import AppKit
+import Combine
 
 @MainActor
 final class CategoryManagerWindowCoordinator: NSObject, NSWindowDelegate {
@@ -15,8 +16,16 @@ final class CategoryManagerWindowCoordinator: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var onCloseHandlers: [() -> Void] = []
 
+    private var languageObserver: AnyCancellable?
+
     private override init() {
         super.init()
+        let settings = AppSettings.shared
+        languageObserver = settings.objectWillChange
+            .receive(on: RunLoop.main)
+            .map { settings.appLanguage }
+            .removeDuplicates()
+            .sink { [weak self] _ in self?.window?.title = settings.localizedString("Manage Categories") }
     }
 
     func open(
@@ -28,7 +37,7 @@ final class CategoryManagerWindowCoordinator: NSObject, NSWindowDelegate {
         if let onClose { onCloseHandlers.append(onClose) }
 
         if let window {
-            window.title = String(localized: "Manage Categories")
+            window.title = AppSettings.shared.localizedString("Manage Categories")
             position(window: window, near: anchorWindow)
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -39,7 +48,7 @@ final class CategoryManagerWindowCoordinator: NSObject, NSWindowDelegate {
         controller.sizingOptions = []
 
         let window = NSWindow(contentViewController: controller)
-        window.title = String(localized: "Manage Categories")
+        window.title = AppSettings.shared.localizedString("Manage Categories")
         window.styleMask = [.titled, .closable]
 
         applyContentSize(controller, to: window)
@@ -71,6 +80,7 @@ final class CategoryManagerWindowCoordinator: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        window?.makeFirstResponder(nil)
         for handler in onCloseHandlers {
             handler()
         }

@@ -7,26 +7,30 @@
 
 import AppKit
 import Carbon
+import Combine
 
 @MainActor
-final class TextCaptureHotkeyManager {
+final class TextCaptureHotkeyManager: ObservableObject {
     static let shared = TextCaptureHotkeyManager()
 
     static let keyCodeDefaultsKey = GlobalShortcutAction.capture.keyCodeKey
     static let modifierDefaultsKey = GlobalShortcutAction.capture.modifiersKey
 
     private static let hotKeySignature: OSType = 0x4B505443 // 'KPTC'
-    private static var hotKeyEventHandler: EventHandlerRef?
+    private var hotKeyEventHandler: EventHandlerRef?
 
     private let isRunningTests: Bool
+    private let defaults: UserDefaults
+    @Published private(set) var hasPermission: Bool
+    @Published private(set) var registrationFailed = false
+    private let permissionCheck: () -> Bool
+    private var suspended = false
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
 
     private var currentKeyCode: UInt16 = 0
     private var currentModifiers: NSEvent.ModifierFlags = []
     private var hotKeyRef: EventHotKeyRef?
     private var isHotKeyRegistered = false
-    private nonisolated(unsafe) var suspendObserver: NSObjectProtocol?
-    private nonisolated(unsafe) var resumeObserver: NSObjectProtocol?
-
     var onHotkeyTriggered: (() -> Void)?
 
     var currentHotkey: (keyCode: UInt16, modifiers: NSEvent.ModifierFlags)? {
@@ -34,7 +38,14 @@ final class TextCaptureHotkeyManager {
         return (currentKeyCode, currentModifiers)
     }
 
-    private init(isRunningTests: Bool = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil) {
+    init(
+        defaults: UserDefaults = .standard,
+        permissionCheck: @escaping () -> Bool = CGPreflightScreenCaptureAccess,
+        isRunningTests: Bool = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    ) {
+        self.defaults = defaults
+        self.permissionCheck = permissionCheck
+        self.hasPermission = permissionCheck()
         self.isRunningTests = isRunningTests
         loadInitialHotkey()
         setupNotificationObservers()
@@ -42,10 +53,8 @@ final class TextCaptureHotkeyManager {
 
     @discardableResult
     func applyHotKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
-        let defaults = UserDefaults.standard
         let candidate = KeyCombination(keyCode: keyCode, modifiers: modifiers)
-        guard candidate == .disabled || !modifiers.isEmpty,
-              !GlobalShortcutAction.capture.conflicts(with: candidate, in: defaults) else { return false }
+        guard !GlobalShortcutAction.capture.conflicts(with: candidate, in: defaults) else { return false }
         let previous = currentHotkey
         stopMonitoring()
         currentKeyCode = keyCode
@@ -54,16 +63,18 @@ final class TextCaptureHotkeyManager {
         guard startMonitoring() else {
             currentKeyCode = previous?.keyCode ?? 0
             currentModifiers = previous?.modifiers ?? []
-            _ = startMonitoring()
+            refreshMonitoring()
             return false
         }
+        if registrationFailed { registrationFailed = false }
+        if suspended { stopMonitoring() }
         defaults.set(Int(keyCode), forKey: Self.keyCodeDefaultsKey)
         defaults.set(Int(modifiers.rawValue), forKey: Self.modifierDefaultsKey)
         return true
     }
 
     private func startMonitoring() -> Bool {
-        guard !currentModifiers.isEmpty else {
+        guard !currentModifiers.isEmpty, checkPermission() else {
             return true
         }
 
@@ -85,7 +96,7 @@ final class TextCaptureHotkeyManager {
             carbonFlags,
             identifier,
             GetEventDispatcherTarget(),
-            0,
+            UInt32(kEventHotKeyExclusive),
             &newHotKeyRef
         )
 
@@ -112,8 +123,6 @@ final class TextCaptureHotkeyManager {
     }
 
     private func loadInitialHotkey() {
-        let defaults = UserDefaults.standard
-
         let shortcut = GlobalShortcutAction.capture.stored(in: defaults)
         if defaults.object(forKey: Self.keyCodeDefaultsKey) == nil {
             defaults.set(Int(shortcut.keyCode), forKey: Self.keyCodeDefaultsKey)
@@ -123,11 +132,11 @@ final class TextCaptureHotkeyManager {
         }
         currentKeyCode = shortcut.keyCode
         currentModifiers = shortcut.modifiers
-        _ = startMonitoring()
+        refreshMonitoring()
     }
 
     private func installHotKeyHandlerIfNeeded() -> Bool {
-        if TextCaptureHotkeyManager.hotKeyEventHandler != nil {
+        if hotKeyEventHandler != nil {
             return true
         }
 
@@ -141,12 +150,12 @@ final class TextCaptureHotkeyManager {
             TextCaptureHotkeyManager.hotKeyEventCallback,
             1,
             &eventType,
-            nil,
-            &TextCaptureHotkeyManager.hotKeyEventHandler
+            Unmanaged.passUnretained(self).toOpaque(),
+            &hotKeyEventHandler
         )
 
         if status != noErr {
-            TextCaptureHotkeyManager.hotKeyEventHandler = nil
+            hotKeyEventHandler = nil
             return false
         }
 
@@ -162,53 +171,67 @@ final class TextCaptureHotkeyManager {
         return carbon
     }
 
-    private func handleCarbonHotKey(with identifier: UInt32) {
-        guard identifier == 1 else { return }
-        guard isHotKeyRegistered else { return }
-        triggerHotkey()
+    private func checkPermission() -> Bool {
+        let granted = permissionCheck()
+        if hasPermission != granted { hasPermission = granted }
+        return granted
     }
 
-    private func restartMonitoringIfNeeded() {
-        guard !currentModifiers.isEmpty else { return }
-        stopMonitoring()
-        _ = startMonitoring()
+    func refreshMonitoring() {
+        let failed: Bool
+        if !checkPermission() || suspended || currentModifiers.isEmpty {
+            stopMonitoring()
+            failed = false
+        } else {
+            let shortcut = KeyCombination(keyCode: currentKeyCode, modifiers: currentModifiers)
+            if GlobalShortcutAction.capture.conflicts(with: shortcut, in: defaults) {
+                stopMonitoring()
+                failed = true
+            } else {
+                failed = !isHotKeyRegistered && !startMonitoring()
+            }
+        }
+        if registrationFailed != failed { registrationFailed = failed }
     }
 
     private func setupNotificationObservers() {
-        suspendObserver = NotificationCenter.default.addObserver(
-            forName: NSNotification.Name("SuspendGlobalHotkeyCapture"),
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.stopMonitoring()
-            }
+        observe(Notification.Name("SuspendGlobalHotkeyCapture")) {
+            $0.suspended = true
+            $0.stopMonitoring()
         }
-
-        resumeObserver = NotificationCenter.default.addObserver(
-            forName: NSNotification.Name("ResumeGlobalHotkeyCapture"),
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.restartMonitoringIfNeeded()
-            }
+        observe(Notification.Name("ResumeGlobalHotkeyCapture")) {
+            $0.suspended = false
+            $0.refreshMonitoring()
+        }
+        observe(NSApplication.didBecomeActiveNotification) { $0.refreshMonitoring() }
+        observe(NSWorkspace.didActivateApplicationNotification, center: NSWorkspace.shared.notificationCenter) {
+            $0.refreshMonitoring()
         }
     }
 
-    private static func processCarbonHotKeyEvent(signature: OSType, identifier: UInt32) -> OSStatus {
-        guard signature == TextCaptureHotkeyManager.hotKeySignature else {
-            return OSStatus(eventNotHandledErr)
+    private func observe(
+        _ name: Notification.Name,
+        center: NotificationCenter = .default,
+        action: @escaping @MainActor (TextCaptureHotkeyManager) -> Void
+    ) {
+        let observer = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self { action(self) } }
         }
+        observers.append((center, observer))
+    }
 
-        Task { @MainActor in
-            TextCaptureHotkeyManager.shared.handleCarbonHotKey(with: identifier)
+    private func processCarbonHotKeyEvent(signature: OSType, identifier: UInt32) -> OSStatus {
+        guard signature == Self.hotKeySignature, identifier == 1 else { return OSStatus(eventNotHandledErr) }
+        guard checkPermission() else {
+            stopMonitoring()
+            return noErr
         }
-
+        if isHotKeyRegistered { onHotkeyTriggered?() }
         return noErr
     }
 
-    private static let hotKeyEventCallback: EventHandlerUPP = { _, event, _ in
+    private static let hotKeyEventCallback: EventHandlerUPP = { _, event, context in
+        guard let context else { return OSStatus(eventNotHandledErr) }
         var hotKeyID = EventHotKeyID()
         let status = GetEventParameter(
             event,
@@ -224,20 +247,21 @@ final class TextCaptureHotkeyManager {
             return OSStatus(eventNotHandledErr)
         }
 
-        return TextCaptureHotkeyManager.processCarbonHotKeyEvent(
-            signature: hotKeyID.signature,
-            identifier: hotKeyID.id
-        )
+        let manager = Unmanaged<TextCaptureHotkeyManager>.fromOpaque(context).takeUnretainedValue()
+        return MainActor.assumeIsolated {
+            manager.processCarbonHotKeyEvent(signature: hotKeyID.signature, identifier: hotKeyID.id)
+        }
     }
 
-    private func triggerHotkey() {
-        guard !currentModifiers.isEmpty else { return }
-        onHotkeyTriggered?()
+    isolated deinit {
+        stopMonitoring()
+        if let hotKeyEventHandler { RemoveEventHandler(hotKeyEventHandler) }
+        for (center, observer) in observers { center.removeObserver(observer) }
     }
 
     #if DEBUG
     func debug_processCarbonHotKeyEvent(signature: OSType, identifier: UInt32) -> OSStatus {
-        TextCaptureHotkeyManager.processCarbonHotKeyEvent(signature: signature, identifier: identifier)
+        processCarbonHotKeyEvent(signature: signature, identifier: identifier)
     }
     #endif
 
@@ -245,7 +269,7 @@ final class TextCaptureHotkeyManager {
     func handleTestEvent(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) {
         guard isRunningTests else { return }
         if keyCode == currentKeyCode, modifiers == currentModifiers {
-            triggerHotkey()
+            _ = processCarbonHotKeyEvent(signature: Self.hotKeySignature, identifier: 1)
         }
     }
     #endif

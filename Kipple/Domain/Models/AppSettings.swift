@@ -45,6 +45,18 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    var preferredEditorPosition: String {
+        get { editorPosition == "disabled" ? editorPositionLastEnabled : editorPosition }
+        set {
+            if editorPosition == "disabled" {
+                objectWillChange.send()
+                storedEditorPositionLastEnabled = newValue
+            } else {
+                editorPosition = newValue
+            }
+        }
+    }
+
     var editorPositionLastEnabled: String {
         if storedEditorPositionLastEnabled == "disabled" {
             return "bottom"
@@ -71,30 +83,56 @@ final class AppSettings: ObservableObject {
     @AppStorage("editorClearHotkeyModifierFlags") var editorClearHotkeyModifierFlags = 
         Int(NSEvent.ModifierFlags.command.rawValue)  // CMD
 
-    enum EditorHotkey {
-        case save
-        case clear
+    enum EditorHotkey: String, CaseIterable {
+        case save = "editorCopyHotkey"
+        case clear = "editorClearHotkey"
+
+        func stored(in defaults: UserDefaults) -> KeyCombination {
+            let key = defaults.object(forKey: rawValue + "KeyCode") ?? (self == .save ? 1 : 37)
+            let flags = defaults.object(forKey: rawValue + "ModifierFlags") ?? NSEvent.ModifierFlags.command.rawValue
+            return .fromPreferences(key: key, flags: flags)
+        }
+    }
+
+    func editorShortcut(_ action: EditorHotkey) -> KeyCombination {
+        let shortcut = action.stored(in: .standard)
+        guard shortcut != .disabled,
+              !GlobalShortcutAction.isAssigned(shortcut, in: .standard),
+              action == .save || shortcut != EditorHotkey.save.stored(in: .standard) else { return .disabled }
+        return shortcut
+    }
+
+    func setEditorShortcut(_ shortcut: KeyCombination, for action: EditorHotkey) -> Bool {
+        let other: EditorHotkey = action == .save ? .clear : .save
+        if shortcut != .disabled {
+            guard shortcut.canRegisterGlobally, shortcut != other.stored(in: .standard),
+                  !GlobalShortcutAction.isAssigned(shortcut, in: .standard) else { return false }
+        }
+        let code = Int(shortcut.keyCode)
+        let flags = Int(shortcut.modifiers.rawValue)
+        switch action {
+        case .save:
+            editorCopyHotkeyKeyCode = code
+            editorCopyHotkeyModifierFlags = flags
+        case .clear:
+            editorClearHotkeyKeyCode = code
+            editorClearHotkeyModifierFlags = flags
+        }
+        let name = action == .save ? "EditorCopyHotkeySettingsChanged" : "EditorClearHotkeySettingsChanged"
+        NotificationCenter.default.post(name: Notification.Name(name), object: nil,
+                                        userInfo: ["keyCode": code, "modifierFlags": flags])
+        return true
     }
 
     func editorHotkey(for event: NSEvent) -> EditorHotkey? {
-        let mask: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
-        let modifiers = event.modifierFlags.intersection(mask)
-
-        func matches(keyCode: Int, modifierFlags: Int) -> Bool {
-            guard keyCode == Int(event.keyCode), let rawModifiers = UInt(exactly: modifierFlags) else { return false }
-            let configuredModifiers = NSEvent.ModifierFlags(rawValue: rawModifiers).intersection(mask)
-            return (keyCode != 0 || !configuredModifiers.isEmpty) && modifiers == configuredModifiers
-        }
-
-        if matches(keyCode: editorCopyHotkeyKeyCode, modifierFlags: editorCopyHotkeyModifierFlags) {
-            return .save
-        }
-        if matches(keyCode: editorClearHotkeyKeyCode, modifierFlags: editorClearHotkeyModifierFlags) {
-            return .clear
-        }
-        return nil
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let shortcut = KeyCombination(keyCode: event.keyCode, modifiers: modifiers)
+        guard shortcut.canRegisterGlobally else { return nil }
+        guard let action = EditorHotkey.allCases.first(where: { $0.stored(in: .standard) == shortcut }),
+              !GlobalShortcutAction.isAssigned(shortcut, in: .standard) else { return nil }
+        return action
     }
-    
+
     // Launch Settings
     
     // Category Filter Settings
@@ -132,7 +170,19 @@ final class AppSettings: ObservableObject {
     }
 
     // Action Click Settings (modifier required to trigger item action by click)
-    @AppStorage("actionClickModifiers") var actionClickModifiers = Int(NSEvent.ModifierFlags.option.rawValue)
+    @AppStorage("actionClickModifiers")
+    private var storedActionClickModifiers = Int(NSEvent.ModifierFlags.option.rawValue)
+
+    var actionClickModifiers: NSEvent.ModifierFlags {
+        get {
+            guard let raw = UInt(exactly: storedActionClickModifiers) else { return .option }
+            return NSEvent.ModifierFlags(rawValue: raw).intersection([.command, .option])
+        }
+        set {
+            objectWillChange.send()
+            storedActionClickModifiers = Int(newValue.intersection([.command, .option]).rawValue)
+        }
+    }
     
     // Localization
     @AppStorage("appLanguage") private var storedAppLanguage = LanguageOption.system.rawValue
@@ -176,9 +226,6 @@ final class AppSettings: ObservableObject {
     }
 
     private init() {
-        if storedFilterCategoryNone {
-            storedFilterCategoryNone = false
-        }
         if UserDefaults.standard.object(forKey: "historySelectPaste") == nil {
             historySelectPaste = false
         }

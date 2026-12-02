@@ -9,35 +9,21 @@ import SwiftUI
 import AppKit
 
 struct ModifierKeyPicker: View {
-    @Binding var selection: Int
-
-    private let allowedModifiers: NSEvent.ModifierFlags = [.command, .option]
+    @Binding var selection: NSEvent.ModifierFlags
 
     var body: some View {
-        Picker("Open links in history", selection: $selection) {
-            Text("None").tag(0)
-            Text("⌘ + Click").tag(Int(NSEvent.ModifierFlags.command.rawValue))
-            Text("⌥ + Click").tag(Int(NSEvent.ModifierFlags.option.rawValue))
-            if currentSelection == allowedModifiers {
-                Text("⌘⌥ + Click").tag(Int(allowedModifiers.rawValue))
+        Picker("Open links in history", selection: Binding(
+            get: { selection.rawValue }, set: { selection = NSEvent.ModifierFlags(rawValue: $0) }
+        )) {
+            Text("None").tag(UInt(0))
+            Text("⌘ + Click").tag(NSEvent.ModifierFlags.command.rawValue)
+            Text("⌥ + Click").tag(NSEvent.ModifierFlags.option.rawValue)
+            let combined: NSEvent.ModifierFlags = [.command, .option]
+            if selection == combined {
+                Text("⌘⌥ + Click").tag(combined.rawValue)
             }
         }
         .labelsHidden()
         .pickerStyle(.menu)
-        .onAppear(perform: normalizeSelection)
-        .onChange(of: selection) { _, _ in
-            normalizeSelection()
-        }
-    }
-
-    private var currentSelection: NSEvent.ModifierFlags {
-        NSEvent.ModifierFlags(rawValue: UInt(selection)).intersection(allowedModifiers)
-    }
-
-    private func normalizeSelection() {
-        let normalized = currentSelection
-        if normalized.rawValue != UInt(selection) {
-            selection = Int(normalized.rawValue)
-        }
     }
 }

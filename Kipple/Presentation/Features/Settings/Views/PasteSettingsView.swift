@@ -70,10 +70,10 @@ struct PasteSettingsView: View {
                 HotkeyRecorderField(
                     keyCode: $plainTextKeyCode,
                     modifierFlags: $plainTextModifiers,
-                    onUnmodifiedKey: { plainTextHotkeyError = .modifierRequired },
+                    allowsRecording: plainTextHotkey.hasAccessibilityPermission,
+                    onMissingModifier: { plainTextHotkeyError = .modifierRequired },
                     onCommit: updatePlainTextHotkey
                 )
-                .disabled(!plainTextHotkey.hasAccessibilityPermission)
             }
             if !plainTextHotkey.hasAccessibilityPermission {
                 Text(plainTextHotkeyErrorMessage(.permissionRequired))

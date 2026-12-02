@@ -1,5 +1,4 @@
 "%@+Click to %@" = "%@ + クリックで%@を実行";
-"Abc 123 あいう" = "Abc 123 あいう";
 "App Language" = "表示言語";
 "All" = "すべて";
 "About" = "アプリ情報";
@@ -140,6 +139,7 @@
 "Failed to capture the screen. Check Screen & System Audio Recording in System Settings." = "画面のキャプチャに失敗しました。システム設定の「画面収録とシステムオーディオ録音」で権限を確認してください。";
 "Could not extract text.\nPlease try again." = "テキストを抽出できませんでした。\nもう一度お試しください。";
 "Manage Categories" = "カテゴリを管理";
+"Untitled category" = "名称未設定のカテゴリ";
 "Manage Categories…" = "カテゴリを管理…";
 "Manage…" = "管理…";
 "Name" = "名前";
@@ -189,8 +189,8 @@
 "Screen Text Capture" = "画面の文字取り込み";
 "Search" = "検索";
 "Search fonts…" = "フォントを検索…";
+"No matching fonts" = "一致するフォントがありません";
 "Select a font to add as fallback" = "追加するフォールバックフォントを選択";
-"Select a key and modifier to enable the shortcut." = "グローバルホットキーに使うキーと修飾キーを選択してください。";
 "Settings" = "設定";
 "MainWindowTitle" = "Kipple";
 "SettingsTitleFormat" = "%1$@ %2$@";
@@ -216,11 +216,6 @@
 "View on GitHub" = "GitHubで見る";
 "Granted" = "許可済み";
 "Not Granted" = "未許可";
-"Search Results" = "検索結果";
-"Recently Used Fonts" = "最近使用したフォント";
-"Japanese Fonts" = "日本語フォント";
-"Monospaced Fonts" = "等幅フォント";
-"Other Fonts" = "その他のフォント";
 "Font size" = "文字サイズ";
 "Text could not be detected. Please try another area." = "テキストを検出できませんでした。別の領域を選択してください。";
 "Window Animation" = "ウインドウのアニメーション";
@@ -674,7 +669,7 @@
 "settings.ai.intro" = "CodexやClaude Codeなどから、Kippleにテキストを登録したり付箋を表示したりできます。";
 "settings.history.shortcut.help" = "ほかのアプリからコピー履歴とライブエディタを呼び出せます。";
 "settings.history.limit.help" = "古い履歴から削除します。カスタムカテゴリの項目と表示中の付箋は件数に含みません。";
-"settings.font.fallback.help" = "指定したフォントにない文字を補います。「システム」ではmacOSが選びます。";
+"settings.font.fallback.help" = "指定したフォントにない文字を補います。「なし」を選ぶと、macOSが代替フォントを選びます。";
 "settings.paste.selection.help" = "オフのときは、選んだ項目をクリップボードにコピーします。";
 "settings.paste.format.help" = "「書式なし」を選ぶと、太字や文字色を外して貼り付けます。";
 "settings.paste.queue.help" = "履歴でキューモードをオンにして、貼り付けたい項目を順番に選びます。貼り付け先で⌘Vを押すたびに次の項目に進みます。";
@@ -684,7 +679,7 @@
 "settings.compare.removed" = "前";
 "settings.compare.added" = "後";
 "settings.notes.display.help" = "「自動」では、履歴から作るとその画面に、それ以外はメイン画面に付箋が開きます。";
-"settings.editor.keys.help" = "付箋の編集中も同じキーで変更を保存したり、本文をクリアしたりできます。";
+"settings.editor.keys.help" = "⌘・⌃・⌥ のいずれかを組み合わせます。付箋の編集中も同じキーで保存・クリアできます。";
 "settings.ai.access.help" = "このMacで同じユーザーが実行するプログラムから登録できます。クリップボードの更新にも対応します。履歴の読み取りはできません。";
 "settings.ai.clients.help" = "各CLIの追加コマンドはターミナルで実行します。JSONはクライアントのMCP設定に貼り付けます。";
 "settings.updates.help" = "新しいバージョンを定期的に確認します。インストールは更新画面で開始します。";

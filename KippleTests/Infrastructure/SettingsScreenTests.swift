@@ -109,6 +109,13 @@ final class SettingsScreenTests: XCTestCase {
         defer { window.close() }
         _ = try find("Manage History", in: window)
         manager.openSettings(tab: .editor)
+        for (code, text) in [(UInt16(0), "a"), (38, "j")] {
+            try record("⌘S", code: code, characters: text, modifiers: [], in: window)
+            _ = try find("Include Command, Control, or Option in the shortcut.", in: window)
+            XCTAssertEqual(settings.editorCopyHotkeyKeyCode, 1)
+        }
+        try record("⌘S", code: 37, characters: "l", modifiers: .command, in: window)
+        _ = try find("This shortcut is already in use. Your previous shortcut has been kept.", in: window)
         try record("⌘S", code: 38, characters: "j", modifiers: [.control, .option], in: window)
         _ = try find("⌃⌥J", in: window, role: .button)
         XCTAssertEqual(settings.editorCopyHotkeyKeyCode, 38)
@@ -157,11 +164,12 @@ final class SettingsScreenTests: XCTestCase {
     }
 
     func testCaptureRejectsBareKeyAndKeepsPreviousShortcutUntilCleared() throws {
-        let manager = TextCaptureHotkeyManager.shared
+        var granted = true
+        let manager = TextCaptureHotkeyManager { granted }
         let previous = manager.currentHotkey
         defer { manager.applyHotKey(keyCode: previous?.keyCode ?? 0, modifiers: previous?.modifiers ?? []) }
         XCTAssertTrue(manager.applyHotKey(keyCode: 17, modifiers: [.control, .shift]))
-        let view = ScreenTextCaptureSettingsView(permissionCheck: { true }, onOpenPermissions: {})
+        let view = ScreenTextCaptureSettingsView(manager: manager) {}
             .environment(\.locale, Locale(identifier: "en"))
             .frame(width: 640, height: 360)
         let window = NSWindow(contentViewController: NSHostingController(rootView: view))
@@ -169,9 +177,11 @@ final class SettingsScreenTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         activateAccessibilityTree()
+        try record("⌃⇧T", code: 38, characters: "J", modifiers: .shift, in: window)
+        _ = try find("Include Command, Control, or Option in the shortcut.", in: window)
         for (code, characters) in [(UInt16(38), "j"), (0, "a")] {
             try record("⌃⇧T", code: code, characters: characters, modifiers: [], in: window)
-            _ = try find("Select a key and modifier for the global shortcut.", in: window)
+            _ = try find("Include Command, Control, or Option in the shortcut.", in: window)
             XCTAssertEqual(manager.currentHotkey?.keyCode, 17)
             XCTAssertEqual(manager.currentHotkey?.modifiers, [.control, .shift])
         }
@@ -179,7 +189,13 @@ final class SettingsScreenTests: XCTestCase {
         _ = try find("⌃⌥A", in: window, role: .button)
         XCTAssertEqual(manager.currentHotkey?.keyCode, 0)
         XCTAssertEqual(manager.currentHotkey?.modifiers, [.control, .option])
+        granted = false
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        _ = try find("Not Granted", in: window)
+        let assigned = try find("⌃⌥A", in: window, role: .button)
+        XCTAssertEqual(assigned.isAccessibilityEnabled?(), false)
         let clear = try find("Clear", in: window, role: .button)
+        XCTAssertEqual(clear.isAccessibilityEnabled?(), true)
         XCTAssertEqual(clear.accessibilityPerformPress?(), true)
         _ = try find("Not assigned", in: window)
         XCTAssertNil(manager.currentHotkey)
@@ -218,12 +234,17 @@ final class SettingsScreenTests: XCTestCase {
         _ = try find("⌃⌥A", in: window, role: .button)
         manager.refreshHotkeys()
         try record("⌃⌥A", code: 38, characters: "j", modifiers: [], in: window)
-        _ = try find("Select a key and modifier for the global shortcut.", in: window)
+        _ = try find("Include Command, Control, or Option in the shortcut.", in: window)
+        try record("⌃⌥A", code: 38, characters: "J", modifiers: .shift, in: window)
+        _ = try find("Include Command, Control, or Option in the shortcut.", in: window)
         try record("⌃⌥A", code: 8, characters: "c", modifiers: [.control, .shift], in: window)
         _ = try find("This shortcut is already in use. Your previous shortcut has been kept.", in: window)
         XCTAssertEqual(manager.getHotkey().keyCode, 0)
         XCTAssertEqual(manager.getHotkey().modifiers, [.control, .option])
         XCTAssertTrue(manager.debugIsHotKeyRegistered)
+        try record("⌃⌥A", code: 36, characters: "\r", modifiers: [.control, .option], in: window)
+        try record("⌃⌥Return", code: 120, characters: "\u{f705}", modifiers: [.control, .option], in: window)
+        _ = try find("⌃⌥F2", in: window, role: .button)
         let clear = try find("Clear", in: window, role: .button)
         XCTAssertEqual(clear.accessibilityPerformPress?(), true)
         _ = try find("Not assigned", in: window)
@@ -263,6 +284,17 @@ final class SettingsScreenTests: XCTestCase {
         panel.makeKeyAndOrderFront(nil)
         _ = try find(preferences.localizedString("Settings"), in: panel, role: .button)
         XCTAssertTrue(panel.isVisible)
+        func field(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            return view.subviews.lazy.compactMap { field(in: $0) }.first
+        }
+        let search = try XCTUnwrap(field(in: try XCTUnwrap(panel.contentView)))
+        search.selectText(nil)
+        XCTAssertTrue(panel.firstResponder === search.currentEditor())
+        NSApp.sendEvent(try keyEvent(37, "l", .command, in: panel))
+        XCTAssertEqual(model.editorText, "editor draft")
+        XCTAssertEqual(clipboard.currentClipboardContent, "clipboard contents")
+        XCTAssertTrue(panel.makeFirstResponder(nil))
         NSApp.sendEvent(try keyEvent(37, "l", .command, in: panel))
         XCTAssertEqual(model.editorText, "")
         XCTAssertTrue(clipboard.writeToClipboardOnlyCalled)
@@ -304,7 +336,7 @@ final class SettingsScreenTests: XCTestCase {
         })
     }
 
-    private func activateAccessibilityTree() {
+    func activateAccessibilityTree() {
         // Ask AppKit for this test host’s windows so SwiftUI vends its accessibility elements.
         DispatchQueue.global().async {
             let app = AXUIElementCreateApplication(getpid())
@@ -313,7 +345,7 @@ final class SettingsScreenTests: XCTestCase {
         }
     }
 
-    private func find(_ text: String, in window: NSWindow, role: NSAccessibility.Role? = nil) throws -> AnyObject {
+    func find(_ text: String, in window: NSWindow, role: NSAccessibility.Role? = nil) throws -> AnyObject {
         let deadline = ContinuousClock.now + .seconds(5)
         var labels: [String] = []
         repeat {
@@ -350,5 +382,114 @@ final class SettingsScreenTests: XCTestCase {
         attachment.name = "settings-" + name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+extension SettingsScreenTests {
+    func testFontListSearchesDisplayedNameAndRestoresDefaults() throws {
+        let appSettings = AppSettings.shared
+        let language = appSettings.appLanguage
+        let manager = FontManager.shared
+        let history = manager.historySettings
+        let editorFonts = manager.editorSettings
+        defer {
+            appSettings.appLanguage = language
+            manager.historySettings = history
+            manager.editorSettings = editorFonts
+        }
+        appSettings.appLanguage = .japanese
+        manager.historySettings = .default
+        manager.editorSettings = .default
+        let model = SettingsViewModel()
+        let host = SettingsHostingController(rootView: SettingsView(viewModel: model))
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(SettingsLayoutMetrics.preferredSize)
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        activateAccessibilityTree()
+
+        let family = "ヒラギノ角ゴシック"
+        let font = try XCTUnwrap(FontManager.availableFontFamilies().first { $0.familyName == "Hiragino Sans" })
+        for (tab, initial) in [(SettingsViewModel.Tab.clipboard, "システム"), (.editor, "なし")] {
+            model.selectedTab = tab
+            let selected: () -> String? = {
+                tab == .clipboard ? FontManager.loadHistoryFontSettings().primaryFontName
+                    : FontManager.loadEditorFontSettings().fallbackFontNames.first
+            }
+            let search = try openFontList(initial, in: window)
+            let list = try XCTUnwrap(search.window)
+            XCTAssertTrue(list.makeFirstResponder(search))
+            let editor = try XCTUnwrap(search.currentEditor())
+            editor.insertText("Kipple-Nonexistent-Font")
+            _ = try find("一致するフォントがありません", in: list)
+            editor.selectAll(nil)
+            editor.insertText(family)
+            let row = try find(family, in: list, role: .button)
+            XCTAssertFalse(descendants(of: list).contains { $0.accessibilityLabel?() == initial })
+            XCTAssertEqual(row.accessibilityPerformPress?(), true)
+            XCTAssertEqual(selected(), font.fontName)
+
+            let reopened = try openFontList(family, in: window)
+            XCTAssertEqual(reopened.stringValue, "")
+            let reset = try find(initial, in: try XCTUnwrap(reopened.window), role: .button)
+            XCTAssertEqual(reset.accessibilityPerformPress?(), true)
+            XCTAssertEqual(selected(), tab == .clipboard ? "System" : nil)
+        }
+    }
+
+    func testEditingOneFallbackPreservesTheOtherSavedFonts() throws {
+        let preferences = AppSettings.shared
+        let manager = FontManager.shared
+        let language = preferences.appLanguage
+        let original = manager.editorSettings
+        defer { manager.editorSettings = original; preferences.appLanguage = language }
+        preferences.appLanguage = .japanese
+        manager.editorSettings = FontSettings(
+            primaryFontName: "System", primaryFontSize: 13, fallbackFontNames: ["Menlo-Regular", "Helvetica"]
+        )
+        let model = SettingsViewModel()
+        model.selectedTab = .editor
+        let host = SettingsHostingController(rootView: SettingsView(viewModel: model))
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(SettingsLayoutMetrics.preferredSize)
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        activateAccessibilityTree()
+
+        _ = try find("Helvetica", in: window, role: .button)
+        let field = try openFontList("Menlo", in: window)
+        let list = try XCTUnwrap(field.window)
+        XCTAssertTrue(list.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor())
+        editor.insertText("Monaco")
+        let replacement = try find("Monaco", in: list, role: .button)
+        XCTAssertEqual(replacement.accessibilityPerformPress?(), true)
+        XCTAssertEqual(FontManager.loadEditorFontSettings().fallbackFontNames, ["Monaco", "Helvetica"])
+
+        let reopened = try openFontList("Monaco", in: window)
+        let clear = try find("なし", in: try XCTUnwrap(reopened.window), role: .button)
+        XCTAssertEqual(clear.accessibilityPerformPress?(), true)
+        XCTAssertEqual(FontManager.loadEditorFontSettings().fallbackFontNames, ["Helvetica"])
+    }
+
+    private func openFontList(_ label: String, in window: NSWindow) throws -> NSTextField {
+        func searchField(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.placeholderString == "フォントを検索…" { return field }
+            return view.subviews.lazy.compactMap { searchField(in: $0) }.first
+        }
+        let picker = try find(label, in: window, role: .button)
+        XCTAssertEqual(picker.accessibilityPerformPress?(), true)
+        let deadline = ContinuousClock.now + .seconds(5)
+        repeat {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            for candidate in NSApp.windows where candidate.isVisible {
+                if let view = candidate.contentView, let field = searchField(in: view) { return field }
+            }
+        } while ContinuousClock.now < deadline
+        throw NSError(domain: "SettingsScreenTests", code: 2, userInfo: [
+            NSLocalizedDescriptionKey: "Font search field did not appear"
+        ])
     }
 }

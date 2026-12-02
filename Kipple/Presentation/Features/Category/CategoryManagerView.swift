@@ -115,14 +115,14 @@ struct CategoryManagerView: View {
                             .frame(width: CategoryManagerLayout.iconColumnWidth, alignment: .leading)
                         let isBuiltIn = store.isBuiltIn(category.id)
                         if isBuiltIn {
-                            Text(category.name)
+                            Text(LocalizedStringKey(category.name))
                                 .foregroundColor(CategoryManagerAppearance.builtInColor)
                                 .frame(minWidth: CategoryManagerLayout.nameColumnMinWidth, alignment: .leading)
                         } else {
-                            TextField("Name", text: Binding(
+                            TextField("Name", value: Binding(
                                 get: { category.name },
                                 set: { store.rename(id: category.id, to: $0) }
-                            ))
+                            ), formatter: CategoryNameFormatter(savedName: category.name))
                             .frame(minWidth: CategoryManagerLayout.nameColumnMinWidth, alignment: .leading)
                         }
                         Spacer(minLength: CategoryManagerLayout.spacerMinWidth)
@@ -273,4 +273,27 @@ private extension CategoryManagerView {
 extension CategoryManagerView {
     static var minimumWidth: CGFloat { CategoryManagerLayout.minimumWidth }
     static var minimumHeight: CGFloat { CategoryManagerLayout.minimumHeight }
+}
+
+private final class CategoryNameFormatter: Formatter {
+    private let savedName: String
+
+    init(savedName: String) {
+        self.savedName = savedName
+        super.init()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func string(for obj: Any?) -> String? { obj as? String }
+
+    override func getObjectValue(
+        _ obj: AutoreleasingUnsafeMutablePointer<AnyObject?>?,
+        for string: String,
+        errorDescription error: AutoreleasingUnsafeMutablePointer<NSString?>?
+    ) -> Bool {
+        let name = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        obj?.pointee = (name.isEmpty ? savedName : name) as NSString
+        return true
+    }
 }

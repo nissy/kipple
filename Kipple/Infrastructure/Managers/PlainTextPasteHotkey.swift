@@ -42,8 +42,7 @@ final class PlainTextPasteHotkey: ObservableObject {
         self.defaults = defaults
         self.permissionCheck = permissionCheck
         hasAccessibilityPermission = permissionCheck()
-        let stored = GlobalShortcutAction.paste.stored(in: defaults)
-        shortcut = stored.modifiers.isEmpty ? .disabled : stored
+        shortcut = GlobalShortcutAction.paste.stored(in: defaults)
         swapsPasteFormatting = shortcut != .disabled && defaults.bool(forKey: Self.swapsFormattingDefaultsKey)
         guard observeChanges else { return }
         observe(Notification.Name("SuspendGlobalHotkeyCapture")) {
@@ -72,24 +71,25 @@ final class PlainTextPasteHotkey: ObservableObject {
             return
         }
         guard !isCaptureSuspended, hotKey == nil, onTrigger != nil, shortcut != .disabled else { return }
-        registrationFailed = conflictsWithBuiltInShortcut(shortcut) || !registerShortcut(shortcut)
+        registrationFailed = GlobalShortcutAction.paste.conflicts(with: shortcut, in: defaults)
+            || !registerShortcut(shortcut)
     }
 
     @discardableResult
     func apply(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> ConfigurationError? {
+        let candidate = Shortcut(
+            keyCode: keyCode, modifiers: modifiers.intersection([.command, .control, .option, .shift])
+        )
         hasAccessibilityPermission = permissionCheck()
-        guard hasAccessibilityPermission else {
+        guard hasAccessibilityPermission || candidate == .disabled else {
             unregister()
             notifyConfigurationChanged()
             return .permissionRequired
         }
-        let candidate = Shortcut(
-            keyCode: keyCode, modifiers: modifiers.intersection([.command, .control, .option, .shift])
-        )
-        guard candidate == .disabled || !candidate.modifiers.isDisjoint(with: [.command, .control, .option]) else {
+        guard candidate == .disabled || !candidate.modifiers.isDisjoint(with: KeyCombination.globalModifiers) else {
             return .modifierRequired
         }
-        guard !conflictsWithBuiltInShortcut(candidate) else { return .shortcutUnavailable }
+        guard !GlobalShortcutAction.paste.conflicts(with: candidate, in: defaults) else { return .shortcutUnavailable }
         unregister()
         guard candidate == .disabled || registerShortcut(candidate) else {
             register()
@@ -98,8 +98,8 @@ final class PlainTextPasteHotkey: ObservableObject {
         shortcut = candidate
         if candidate == .disabled {
             swapsPasteFormatting = false
-            defaults.set(false, forKey: Self.swapsFormattingDefaultsKey)
         }
+        defaults.set(swapsPasteFormatting, forKey: Self.swapsFormattingDefaultsKey)
         defaults.set(Int(candidate.keyCode), forKey: Self.keyCodeDefaultsKey)
         defaults.set(Int(candidate.modifiers.rawValue), forKey: Self.modifierDefaultsKey)
         registrationFailed = false
@@ -126,13 +126,6 @@ final class PlainTextPasteHotkey: ObservableObject {
         if isRegistered || shortcut == .disabled { registrationFailed = !configured }
     }
 
-    private func conflictsWithBuiltInShortcut(_ candidate: Shortcut) -> Bool {
-        guard candidate != .disabled else { return false }
-        // Never replace normal paste, including the queue's temporary Command+V shortcut.
-        if candidate == Shortcut(keyCode: 9, modifiers: .command) { return true }
-        return GlobalShortcutAction.paste.conflicts(with: candidate, in: defaults)
-    }
-
     private func registerShortcut(_ shortcut: Shortcut) -> Bool {
         guard installHandler() else { return false }
         var carbonModifiers: UInt32 = 0
@@ -142,7 +135,7 @@ final class PlainTextPasteHotkey: ObservableObject {
         if shortcut.modifiers.contains(.shift) { carbonModifiers |= UInt32(shiftKey) }
         let status = RegisterEventHotKey(
             UInt32(shortcut.keyCode), carbonModifiers, EventHotKeyID(signature: Self.signature, id: 1),
-            GetEventDispatcherTarget(), 0, &hotKey
+            GetEventDispatcherTarget(), UInt32(kEventHotKeyExclusive), &hotKey
         )
         isRegistered = status == noErr && hotKey != nil
         if !isRegistered { Logger.shared.error("Plain text paste shortcut registration failed: \(status)") }

@@ -60,7 +60,7 @@ struct ClipboardActionHotkeyRow: View {
             SettingsRow(label: label, description: description) {
                 HotkeyRecorderField(
                     keyCode: $keyCode, modifierFlags: $modifiers,
-                    onUnmodifiedKey: { error = .modifierRequired },
+                    onMissingModifier: { error = .modifierRequired },
                     onCommit: { keyCode, modifiers in
                         error = hotkey.apply(keyCode: keyCode, modifiers: modifiers)
                         loadShortcut()

@@ -317,12 +317,13 @@ extension MainView {
                       panel.isVisible, panel.attachedSheet == nil, !isCategoryPopoverPresented else {
                     return event
                 }
-                switch appSettings.editorHotkey(for: event) {
+                let isEditingField = (panel.firstResponder as? NSTextView)?.isFieldEditor == true
+                switch isEditingField || viewModel.isQueueModeActive ? nil : appSettings.editorHotkey(for: event) {
                 case .save:
-                    if !viewModel.isQueueModeActive { saveEditorToHistory() }
+                    saveEditorToHistory()
                     return nil
                 case .clear:
-                    if !viewModel.isQueueModeActive { clearAction() }
+                    clearAction()
                     return nil
                 case nil:
                     break

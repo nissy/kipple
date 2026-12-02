@@ -5,6 +5,7 @@
 //  Created by Kipple on 2025/06/30.
 //
 
+import CoreText
 import XCTest
 @testable import Kipple
 
@@ -80,6 +81,17 @@ final class FontSettingsTests: XCTestCase {
         XCTAssertEqual(font.pointSize, 14)
     }
     
+    func testSystemFontUsesSavedFallbackOrder() throws {
+        let names = ["Menlo-Regular", "Helvetica"]
+        let settings = FontSettings(primaryFontName: "System", primaryFontSize: 15, fallbackFontNames: names)
+        let font = settings.getAvailableFont()
+        let system = NSFont.systemFont(ofSize: 15)
+        XCTAssertEqual(CTFontCopyPostScriptName(font), CTFontCopyPostScriptName(system))
+        XCTAssertEqual(font.pointSize, system.pointSize)
+        let cascade = try XCTUnwrap(font.fontDescriptor.object(forKey: .cascadeList) as? [NSFontDescriptor])
+        XCTAssertEqual(cascade.compactMap(\.postscriptName), names)
+    }
+
     func testGetAvailableFontWithNoValidFonts() {
         // Given
         let settings = FontSettings(

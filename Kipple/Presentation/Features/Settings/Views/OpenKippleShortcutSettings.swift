@@ -13,7 +13,7 @@ struct OpenKippleShortcutSettings: View {
                 HotkeyRecorderField(
                     keyCode: $keyCode,
                     modifierFlags: $modifiers,
-                    onUnmodifiedKey: { error = "Select a key and modifier to enable the shortcut." },
+                    onMissingModifier: { error = "Include Command, Control, or Option in the shortcut." },
                     onCommit: updateHotkey
                 )
             }

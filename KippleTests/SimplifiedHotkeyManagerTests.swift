@@ -25,6 +25,31 @@ final class SimplifiedHotkeyManagerTests: XCTestCase {
 
     // MARK: - Basic Tests
 
+    func testOccupiedSystemShortcutKeepsPreviousRegistration() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.set(false, forKey: "enableHotkey")
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let manager = SimplifiedHotkeyManager.makeForTesting(defaults: defaults, isRunningTests: false)
+        defer { _ = manager.applyShortcut(.disabled) }
+        let flags: NSEvent.ModifierFlags = [.control, .option, .command, .shift]
+        let previous = KeyCombination(keyCode: UInt16(kVK_F18), modifiers: flags)
+        XCTAssertTrue(manager.applyShortcut(previous))
+        var reservation: EventHotKeyRef?
+        let status = RegisterEventHotKey(
+            UInt32(kVK_F19), UInt32(controlKey | optionKey | cmdKey | shiftKey),
+            EventHotKeyID(signature: 0x51545255, id: 1), GetEventDispatcherTarget(),
+            UInt32(kEventHotKeyExclusive), &reservation
+        )
+        XCTAssertEqual(status, noErr)
+        defer { if let reservation { UnregisterEventHotKey(reservation) } }
+        XCTAssertFalse(manager.applyShortcut(KeyCombination(keyCode: UInt16(kVK_F19), modifiers: flags)))
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        XCTAssertTrue(manager.debugIsHotKeyRegistered)
+        XCTAssertEqual(manager.getHotkey().keyCode, previous.keyCode)
+        XCTAssertEqual(GlobalShortcutAction.history.stored(in: defaults), previous)
+    }
+
     func testSetAndGetHotkey() {
         // Given
         let keyCode: UInt16 = 40 // K key
@@ -159,6 +184,7 @@ final class SimplifiedHotkeyManagerTests: XCTestCase {
             object: nil
         )
 
+        defer { NotificationCenter.default.post(name: Notification.Name("ResumeGlobalHotkeyCapture"), object: nil) }
         try await Task.sleep(nanoseconds: 50_000_000)
 
         XCTAssertFalse(manager.debugIsHotKeyRegistered)

@@ -41,8 +41,7 @@ final class ClipboardActionHotkey: ObservableObject {
         self.action = action
         self.defaults = defaults
         shortcutAction = action == .textComparison ? .comparison : .desktopNote
-        let stored = shortcutAction.stored(in: defaults)
-        shortcut = stored.modifiers.isEmpty ? .disabled : stored
+        shortcut = shortcutAction.stored(in: defaults)
         observe("SuspendGlobalHotkeyCapture") {
             $0.suspended = true
             $0.unregister()
@@ -55,7 +54,7 @@ final class ClipboardActionHotkey: ObservableObject {
 
     func register() {
         guard onTrigger != nil, !suspended, hotKey == nil, shortcut != .disabled else { return }
-        registrationFailed = conflicts(with: shortcut) || !register(shortcut)
+        registrationFailed = shortcutAction.conflicts(with: shortcut, in: defaults) || !register(shortcut)
     }
 
     func apply(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> ConfigurationError? {
@@ -63,8 +62,8 @@ final class ClipboardActionHotkey: ObservableObject {
         if candidate == .disabled {
             unregister()
         } else {
-            guard !modifiers.isDisjoint(with: [.command, .control, .option]) else { return .modifierRequired }
-            guard !conflicts(with: candidate) else { return .unavailable }
+            guard !modifiers.isDisjoint(with: KeyCombination.globalModifiers) else { return .modifierRequired }
+            guard !shortcutAction.conflicts(with: candidate, in: defaults) else { return .unavailable }
             guard candidate == shortcut && hotKey != nil || register(candidate) else { return .unavailable }
         }
         shortcut = candidate
@@ -73,13 +72,6 @@ final class ClipboardActionHotkey: ObservableObject {
         registrationFailed = false
         if suspended { unregister() }
         return nil
-    }
-
-    private func conflicts(with candidate: Shortcut) -> Bool {
-        if candidate.modifiers == .command, [kVK_ANSI_C, kVK_ANSI_X, kVK_ANSI_V].contains(Int(candidate.keyCode)) {
-            return true
-        }
-        return shortcutAction.conflicts(with: candidate, in: defaults)
     }
 
     private func register(_ shortcut: Shortcut) -> Bool {

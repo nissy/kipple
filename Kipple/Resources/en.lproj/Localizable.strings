@@ -1,5 +1,4 @@
 "%@+Click to %@" = "%@+Click to %@";
-"Abc 123 あいう" = "Abc 123 あいう";
 "App Language" = "App Language";
 "All" = "All";
 "About" = "About";
@@ -140,6 +139,7 @@
 "Failed to capture the screen. Check Screen & System Audio Recording in System Settings." = "Failed to capture the screen. Check Screen & System Audio Recording in System Settings.";
 "Could not extract text.\nPlease try again." = "Could not extract text.\nPlease try again.";
 "Manage Categories" = "Manage Categories";
+"Untitled category" = "Untitled category";
 "Manage Categories…" = "Manage Categories…";
 "Manage…" = "Manage…";
 "Name" = "Name";
@@ -189,8 +189,8 @@
 "Screen Text Capture" = "Screen Text Capture";
 "Search" = "Search";
 "Search fonts…" = "Search fonts…";
+"No matching fonts" = "No matching fonts";
 "Select a font to add as fallback" = "Select a font to add as fallback";
-"Select a key and modifier to enable the shortcut." = "Select a key and modifier for the global shortcut.";
 "Settings" = "Settings";
 "MainWindowTitle" = "Kipple";
 "SettingsTitleFormat" = "%1$@ %2$@";
@@ -216,11 +216,6 @@
 "View on GitHub" = "View on GitHub";
 "Granted" = "Granted";
 "Not Granted" = "Not Granted";
-"Search Results" = "Search Results";
-"Recently Used Fonts" = "Recently Used Fonts";
-"Japanese Fonts" = "Japanese Fonts";
-"Monospaced Fonts" = "Monospaced Fonts";
-"Other Fonts" = "Other Fonts";
 "Font size" = "Font size";
 "Text could not be detected. Please try another area." = "Text could not be detected. Please try another area.";
 "Window Animation" = "Window Animation";
@@ -674,7 +669,7 @@
 "settings.ai.intro" = "Add text to Kipple or post a desktop note from clients such as Codex and Claude Code.";
 "settings.history.shortcut.help" = "Open copy history and the live editor from any app.";
 "settings.history.limit.help" = "The oldest items are removed first. Items in custom categories and active desktop notes do not count toward this limit.";
-"settings.font.fallback.help" = "Supplies characters missing from the primary font. With System, macOS chooses the font.";
+"settings.font.fallback.help" = "Supplies characters missing from the primary font. Choose None to let macOS select a fallback.";
 "settings.paste.selection.help" = "When off, selecting an item copies it to the clipboard.";
 "settings.paste.format.help" = "Plain text removes styling such as bold and text color.";
 "settings.paste.queue.help" = "Turn on queue mode in history and select items in order. Each press of ⌘V in the destination app pastes the next item.";
@@ -684,7 +679,7 @@
 "settings.compare.removed" = "morning";
 "settings.compare.added" = "afternoon";
 "settings.notes.display.help" = "Automatic uses the history window’s display for notes created from history, and the main display otherwise.";
-"settings.editor.keys.help" = "The same keys save changes or clear the text when editing a desktop note.";
+"settings.editor.keys.help" = "Include Command, Control, or Option. These shortcuts also work while editing a desktop note.";
 "settings.ai.access.help" = "Local programs running as your user can add text, update the clipboard, or post notes. They cannot read history.";
 "settings.ai.clients.help" = "Run the add command in Terminal with the corresponding CLI installed. Paste the JSON into your client’s MCP configuration.";
 "settings.updates.help" = "Check periodically for new versions. Start installation from the update window.";

@@ -16,7 +16,7 @@ final class TextCaptureHotkeyManagerTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        manager = TextCaptureHotkeyManager.shared
+        manager = TextCaptureHotkeyManager { true }
         manager.onHotkeyTriggered = nil
         _ = manager.applyHotKey(keyCode: 0, modifiers: [])
         UserDefaults.standard.removeObject(forKey: TextCaptureHotkeyManager.keyCodeDefaultsKey)
@@ -28,6 +28,46 @@ final class TextCaptureHotkeyManagerTests: XCTestCase {
         _ = manager.applyHotKey(keyCode: 0, modifiers: [])
         manager = nil
         try await super.tearDown()
+    }
+
+    func testPermissionReleasesAndRestoresSystemRegistration() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = UInt16(kVK_F18)
+        let flags: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
+        defaults.set(Int(key), forKey: TextCaptureHotkeyManager.keyCodeDefaultsKey)
+        defaults.set(Int(flags.rawValue), forKey: TextCaptureHotkeyManager.modifierDefaultsKey)
+        var granted = false
+        let manager = TextCaptureHotkeyManager(defaults: defaults, permissionCheck: { granted }, isRunningTests: false)
+        func canReserve() -> Bool {
+            var ref: EventHotKeyRef?
+            let status = RegisterEventHotKey(
+                UInt32(key), UInt32(controlKey | optionKey | cmdKey | shiftKey),
+                EventHotKeyID(signature: 0x51545255, id: 1), GetEventDispatcherTarget(),
+                UInt32(kEventHotKeyExclusive), &ref
+            )
+            if let ref { UnregisterEventHotKey(ref) }
+            return status == noErr
+        }
+        var triggers = 0
+        manager.onHotkeyTriggered = { triggers += 1 }
+        XCTAssertTrue(canReserve())
+        granted = true
+        manager.refreshMonitoring()
+        XCTAssertFalse(canReserve())
+        XCTAssertEqual(manager.debug_processCarbonHotKeyEvent(signature: 0x4B505443, identifier: 1), noErr)
+        XCTAssertEqual(triggers, 1)
+        granted = false
+        XCTAssertEqual(manager.debug_processCarbonHotKeyEvent(signature: 0x4B505443, identifier: 1), noErr)
+        XCTAssertEqual(triggers, 1)
+        XCTAssertTrue(canReserve())
+        XCTAssertEqual(manager.currentHotkey?.keyCode, key)
+        XCTAssertTrue(manager.applyHotKey(keyCode: 0, modifiers: []))
+        granted = true
+        manager.refreshMonitoring()
+        XCTAssertTrue(canReserve())
+        XCTAssertNil(manager.currentHotkey)
     }
 
     func testTextCaptureHotkeyTriggersHandler() throws {
@@ -156,6 +196,7 @@ final class TextCaptureHotkeyManagerTests: XCTestCase {
             name: NSNotification.Name("SuspendGlobalHotkeyCapture"),
             object: nil
         )
+        defer { NotificationCenter.default.post(name: Notification.Name("ResumeGlobalHotkeyCapture"), object: nil) }
         try await Task.sleep(nanoseconds: 20_000_000)
 
         let status = manager.debug_processCarbonHotKeyEvent(signature: 0x4B505443, identifier: 1) // 'KPTC'

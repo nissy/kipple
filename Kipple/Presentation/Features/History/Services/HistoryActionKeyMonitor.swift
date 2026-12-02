@@ -12,7 +12,6 @@ import Combine
 final class HistoryActionKeyMonitor: ObservableObject {
     @Published private(set) var isActionKeyActive = false
 
-    private let allowedModifiers: NSEvent.ModifierFlags = [.command, .option]
     private var flagsMonitor: EventMonitorToken?
     private var settingsCancellable: AnyCancellable?
     private var activationObserver: EventMonitorToken?
@@ -67,11 +66,7 @@ final class HistoryActionKeyMonitor: ObservableObject {
     }
 
     private func updateRequiredModifiers() {
-        let modifiers = NSEvent.ModifierFlags(rawValue: UInt(appSettings.actionClickModifiers))
-        let normalized = modifiers
-            .intersection(.deviceIndependentFlagsMask)
-            .intersection(allowedModifiers)
-        requiredModifiers = normalized
+        requiredModifiers = appSettings.actionClickModifiers
         if requiredModifiers.isEmpty {
             isActionKeyActive = false
         }
@@ -84,7 +79,7 @@ final class HistoryActionKeyMonitor: ObservableObject {
             }
             return
         }
-        let current = flags.intersection(.deviceIndependentFlagsMask)
+        let current = flags.intersection([.command, .control, .option, .shift])
         let nextActive = (current == requiredModifiers)
         if isActionKeyActive != nextActive {
             isActionKeyActive = nextActive

@@ -11,8 +11,12 @@ struct FontSettingsRows: View {
             }
             
             SettingsRow(label: "Fallback font", description: "settings.font.fallback.help") {
-                SearchableFontPicker(selectedFont: fallbackFontBinding, includeNone: true)
-                    .frame(width: 200)
+                VStack(alignment: .leading) {
+                    ForEach(0..<max(1, settings.fallbackFontNames.count), id: \.self) { index in
+                        SearchableFontPicker(selectedFont: fallbackFont(at: index), includeNone: true)
+                    }
+                }
+                .frame(width: 200)
             }
             
             SettingsRow(label: "Font size") {
@@ -34,13 +38,19 @@ struct FontSettingsRows: View {
     
     // MARK: - Helper Properties
     
-    private var fallbackFontBinding: Binding<String> {
-        return Binding(
-            get: { settings.fallbackFontNames.first ?? "" },
+    private func fallbackFont(at index: Int) -> Binding<String> {
+        Binding(
+            get: {
+                settings.fallbackFontNames.indices.contains(index) ? settings.fallbackFontNames[index] : ""
+            },
             set: { newValue in
-                if newValue.isEmpty {
-                    settings.fallbackFontNames = []
-                } else {
+                if settings.fallbackFontNames.indices.contains(index) {
+                    if newValue.isEmpty {
+                        settings.fallbackFontNames.remove(at: index)
+                    } else {
+                        settings.fallbackFontNames[index] = newValue
+                    }
+                } else if index == 0, !newValue.isEmpty {
                     settings.fallbackFontNames = [newValue]
                 }
             }

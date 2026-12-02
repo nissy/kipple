@@ -498,9 +498,8 @@ private extension HistoryItemView {
 
     func handleTap() {
         closePopover()
-        let current = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let requiredBase = NSEvent.ModifierFlags(rawValue: UInt(AppSettings.shared.actionClickModifiers))
-        let required = requiredBase.intersection(.deviceIndependentFlagsMask)
+        let current = NSEvent.modifierFlags.intersection([.command, .control, .option, .shift])
+        let required = AppSettings.shared.actionClickModifiers
 
         if entry.isActionable && !required.isEmpty && current == required {
             withFullItem { $0.performAction() }
@@ -511,14 +510,13 @@ private extension HistoryItemView {
 
     var actionHelpText: String {
         guard entry.isActionable else { return "" }
-        let required = NSEvent.ModifierFlags(rawValue: UInt(AppSettings.shared.actionClickModifiers))
+        let required = AppSettings.shared.actionClickModifiers
         let key: String
         switch required {
         case .command: key = "⌘"
         case .option: key = "⌥"
-        case .control: key = "⌃"
-        case .shift: key = "⇧"
-        default: key = "⌘"
+        case [.command, .option]: key = "⌘⌥"
+        default: return ""
         }
         let actionTitle = entry.fullItem?.actionTitle ?? NSLocalizedString("Open", comment: "Default action title")
         return String(
