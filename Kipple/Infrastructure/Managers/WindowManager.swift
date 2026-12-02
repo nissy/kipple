@@ -16,6 +16,16 @@ private typealias ScreenUpdateFunction = @convention(c) () -> Void
 final class MainGlassWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    var panelFrame: NSRect {
+        let outset = KippleGlassMetrics.mainWindowResizeOutset
+        return frame.insetBy(dx: outset, dy: outset)
+    }
+
+    static func frameSize(forPanelSize size: NSSize) -> NSSize {
+        let outset = KippleGlassMetrics.mainWindowResizeOutset
+        return NSRect(origin: .zero, size: size).insetBy(dx: -outset, dy: -outset).size
+    }
 }
 
 final class ClipItemEditorWindow: NSWindow {
@@ -55,17 +65,15 @@ final class ClipItemEditorWindow: NSWindow {
     }
 }
 
-private final class RoundedMaskContainerView: NSView {
-    private let cornerRadius: CGFloat
+private final class MainWindowFrameView: NSView {
+    private let resizeHandles = MainWindowResizeHandle.makeHandles()
 
-    init(cornerRadius: CGFloat) {
-        self.cornerRadius = cornerRadius
-        super.init(frame: .zero)
+    override init(frame: NSRect) {
+        super.init(frame: frame)
         wantsLayer = true
-        layer?.backgroundColor = NSColor.clear.cgColor
-        layer?.cornerRadius = cornerRadius
-        layer?.cornerCurve = .continuous
-        layer?.masksToBounds = true
+        // WindowServer passes mouse events through fully transparent pixels.
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.01).cgColor
+        for handle in resizeHandles { addSubview(handle) }
     }
 
     @available(*, unavailable)
@@ -75,7 +83,7 @@ private final class RoundedMaskContainerView: NSView {
 
     override func layout() {
         super.layout()
-        layer?.cornerRadius = cornerRadius
+        for handle in resizeHandles { handle.updateFrame(in: bounds) }
     }
 }
 
@@ -95,7 +103,8 @@ final class KippleGlassContentController<Content: View>: NSViewController {
     }
 
     override func loadView() {
-        let container = RoundedMaskContainerView(cornerRadius: KippleGlassMetrics.windowCornerRadius)
+        let container = MainWindowFrameView(frame: .zero)
+        let outset = KippleGlassMetrics.mainWindowResizeOutset
 
         let glassView = NSGlassEffectView()
         glassView.style = .regular
@@ -113,12 +122,12 @@ final class KippleGlassContentController<Content: View>: NSViewController {
         hostingController.view.layer?.cornerCurve = .continuous
         hostingController.view.layer?.masksToBounds = true
         glassView.contentView = hostingController.view
-        container.addSubview(glassView)
+        container.addSubview(glassView, positioned: .below, relativeTo: nil)
         NSLayoutConstraint.activate([
-            glassView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            glassView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            glassView.topAnchor.constraint(equalTo: container.topAnchor),
-            glassView.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+            glassView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: outset),
+            glassView.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -outset),
+            glassView.topAnchor.constraint(equalTo: container.topAnchor, constant: outset),
+            glassView.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -outset)
         ])
 
         view = container
@@ -527,11 +536,10 @@ final class WindowManager: NSObject, NSWindowDelegate {
             min: minimumSize.height,
             max: maximumSize.height
         )
-        window.contentMinSize = minimumSize
-        window.contentMaxSize = maximumSize
-        window.minSize = minimumSize
-        window.maxSize = maximumSize
-        window.setContentSize(NSSize(width: resolvedWidth, height: resolvedHeight))
+        window.minSize = MainGlassWindow.frameSize(forPanelSize: minimumSize)
+        window.maxSize = MainGlassWindow.frameSize(forPanelSize: maximumSize)
+        let panelSize = NSSize(width: resolvedWidth, height: resolvedHeight)
+        window.setContentSize(MainGlassWindow.frameSize(forPanelSize: panelSize))
     }
 
     private func shouldResetOversizedMainWindow(
@@ -558,8 +566,8 @@ final class WindowManager: NSObject, NSWindowDelegate {
     }
 
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
-        let minimumSize = KippleGlassMetrics.mainWindowMinimumSize
-        let maximumSize = KippleGlassMetrics.mainWindowMaximumSize
+        let minimumSize = sender is MainGlassWindow ? sender.minSize : KippleGlassMetrics.mainWindowMinimumSize
+        let maximumSize = sender is MainGlassWindow ? sender.maxSize : KippleGlassMetrics.mainWindowMaximumSize
         var adjustedSize = frameSize
         adjustedSize.width = clamp(adjustedSize.width, min: minimumSize.width, max: maximumSize.width)
         adjustedSize.height = clamp(adjustedSize.height, min: minimumSize.height, max: maximumSize.height)
@@ -627,16 +635,17 @@ final class WindowManager: NSObject, NSWindowDelegate {
 
     private func computeOriginAtCursor(for window: NSWindow) -> NSPoint {
         let mouseLocation = NSEvent.mouseLocation
-        let windowSize = window.frame.size
+        let panel = (window as? MainGlassWindow)?.panelFrame ?? window.frame
         // カーソルが存在するスクリーンを優先（複数ディスプレイ対応）
         let screens = NSScreen.screens
         let targetScreen = screens.first { NSMouseInRect(mouseLocation, $0.frame, false) } ?? NSScreen.main
         let screenFrame = targetScreen?.visibleFrame ?? targetScreen?.frame ?? NSRect.zero
-        return Self.constrainedWindowOrigin(
+        let origin = Self.constrainedWindowOrigin(
             mouseLocation: mouseLocation,
-            windowSize: windowSize,
+            windowSize: panel.size,
             screenFrame: screenFrame
         )
+        return NSPoint(x: origin.x - (panel.minX - window.frame.minX), y: origin.y - (panel.minY - window.frame.minY))
     }
 
     nonisolated static func constrainedWindowOrigin(
@@ -867,9 +876,9 @@ final class WindowManager: NSObject, NSWindowDelegate {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let window = self?.mainWindow else { return }
-                UserDefaults.standard.set(window.frame.height, forKey: "windowHeight")
-                UserDefaults.standard.set(window.frame.width, forKey: "windowWidth")
+                guard let panel = (self?.mainWindow as? MainGlassWindow)?.panelFrame else { return }
+                UserDefaults.standard.set(panel.height, forKey: "windowHeight")
+                UserDefaults.standard.set(panel.width, forKey: "windowWidth")
             }
         }
     }
