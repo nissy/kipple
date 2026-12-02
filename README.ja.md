@@ -15,7 +15,7 @@ Kipple は Mac のメニューバーから使えるクリップボード履歴�
 - 画面の一部を選んで、画像の中の文字をコピーする（OCR）。
 - AI の回答をクリップボード履歴に追加する。[MCP 連携ガイド](MCP.md)
 
-<img width="560" src="assets/screenshots/history-ja.png" alt="ピクニックの持ち物を並べたコピー履歴と、レモネードの材料を表示したエディタ" />
+<img width="694" height="795" src="https://github.com/user-attachments/assets/e33910d1-d4ee-455e-865d-ae0d5bfac36d" />
 
 ## プライバシーとセキュリティ
 
