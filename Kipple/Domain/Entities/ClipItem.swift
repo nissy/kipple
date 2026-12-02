@@ -63,10 +63,10 @@ struct ClipItem: Identifiable, Codable, Equatable {
     private(set) var content: String
     var timestamp: Date
     private(set) var kind: ClipItemKind
-    let sourceApp: String?
-    let windowTitle: String?
-    let bundleIdentifier: String?
-    let processID: Int32?
+    private(set) var sourceApp: String?
+    private(set) var windowTitle: String?
+    private(set) var bundleIdentifier: String?
+    private(set) var processID: Int32?
     let isFromEditor: Bool?
     var metadata: ClipMetadata?
     var richText: ClipboardRichText?
@@ -108,17 +108,40 @@ struct ClipItem: Identifiable, Codable, Equatable {
     }
     
     @MainActor
-    var timeAgo: String {
-        Self.relativeDateFormatter.localizedString(for: timestamp, relativeTo: Date())
+    var timeAgo: String? {
+        copiedAt.map { Self.relativeDateFormatter.localizedString(for: $0, relativeTo: Date()) }
     }
     
     @MainActor
-    var formattedTimestamp: String {
-        Self.timestampFormatter.string(from: timestamp)
+    var formattedTimestamp: String? {
+        copiedAt.map { Self.timestampFormatter.string(from: $0) }
     }
     
     var category: ClipItemCategory {
         return CategoryClassifier.shared.classify(content: content, isFromEditor: isFromEditor ?? false)
+    }
+
+    // The storage timestamp also orders history and drives retention for older records.
+    var copiedAt: Date? { metadata?.removedFields?.contains(.copiedAt) == true ? nil : timestamp }
+
+    mutating func removeDetails(_ fields: Set<ClipDetailField>) {
+        guard !fields.isEmpty else { return }
+        var details = metadata ?? ClipMetadata()
+        details.removedFields = fields.union(details.removedFields ?? [])
+        if fields.contains(.sourceApp) {
+            sourceApp = nil
+            bundleIdentifier = nil
+            processID = nil
+        }
+        if fields.contains(.windowTitle) { windowTitle = nil }
+        if fields.contains(.sourceLink) { details.sourceURI = nil }
+        if fields.contains(.registeredAt) { details.createdAt = nil }
+        metadata = details
+    }
+
+    mutating func inheritDetails(from previous: ClipItem) {
+        metadata = (metadata ?? ClipMetadata()).inheritingDetails(from: previous.metadata)
+        removeDetails((metadata?.removedFields ?? []).union(previous.metadata?.removedFields ?? []))
     }
 
     func replacingContent(with content: String) -> ClipItem {

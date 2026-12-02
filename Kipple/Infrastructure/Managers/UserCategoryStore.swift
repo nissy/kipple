@@ -219,7 +219,9 @@ final class UserCategoryStore: ObservableObject {
     }
 
     func rename(id: UUID, to name: String) {
-        guard !isBuiltIn(id), let index = categories.firstIndex(where: { $0.id == id }) else { return }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let index = categories.firstIndex(where: { $0.id == id }),
+              !isBuiltIn(id), categories[index].name != name else { return }
         categories[index].name = name
     }
 
@@ -258,6 +260,9 @@ final class UserCategoryStore: ObservableObject {
         do {
             categories = try JSONDecoder().decode([UserCategory].self, from: data).map { category in
                 var updated = category
+                if category.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    updated.name = AppSettings.shared.localizedString("Untitled category")
+                }
                 if Self.resolvedIconName(category.iconSystemName) != category.iconSystemName {
                     updated.iconSystemName = "tag"
                 }

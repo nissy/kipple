@@ -133,17 +133,26 @@ final class ModernClipboardServiceAdapter: ObservableObject, ClipboardServicePro
         return backupAvailable
     }
 
-    func createHistoryItem(title: String?, content: String, categoryChanges: [UUID: Bool]) async throws {
-        try await modernService.createHistoryItem(title: title, content: content, categoryChanges: categoryChanges)
+    func createHistoryItem(
+        title: String?, content: String, categoryChanges: [UUID: Bool], removing fields: Set<ClipDetailField> = []
+    ) async throws {
+        try await modernService.createHistoryItem(
+            title: title, content: content, categoryChanges: categoryChanges, removing: fields
+        )
         await refreshHistory()
     }
 
     func updateDetails(
-        itemID: UUID, title: String?, content: String?, categoryChanges: [UUID: Bool], allowsRemovingRichText: Bool = true
+        itemID: UUID,
+        title: String?,
+        content: String?,
+        categoryChanges: [UUID: Bool],
+        removing fields: Set<ClipDetailField> = [],
+        allowsRemovingRichText: Bool = true
     ) async throws {
         try await modernService.updateDetails(
             id: itemID, title: title, content: content, categoryChanges: categoryChanges,
-            allowsRemovingRichText: allowsRemovingRichText
+            removing: fields, allowsRemovingRichText: allowsRemovingRichText
         )
         await refreshHistory()
     }

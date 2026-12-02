@@ -97,14 +97,15 @@ final class DesktopNoteLayoutTests: XCTestCase {
     }
 
     func testNoteFitsShortAndWrappedContentAndCapsInitialHeight() {
-        let short = DesktopNotePanel(item: ClipItem(content: "Short note"), screenFrame: screenFrame)
+        let area = NSRect(x: 0, y: 0, width: 1600, height: 700)
+        let short = DesktopNotePanel(item: ClipItem(content: "Short note"), screenFrame: area)
         let wrapped = DesktopNotePanel(
             item: ClipItem(content: String(repeating: "Text that wraps across lines. ", count: 7)),
-            screenFrame: screenFrame
+            screenFrame: area
         )
         let long = DesktopNotePanel(
             item: ClipItem(content: String(repeating: "Another line\n", count: 90)),
-            screenFrame: screenFrame
+            screenFrame: area
         )
         defer {
             [short, wrapped, long].forEach { $0.close() }
@@ -113,16 +114,92 @@ final class DesktopNoteLayoutTests: XCTestCase {
         XCTAssertLessThan(short.frame.width, wrapped.frame.width)
         XCTAssertLessThan(short.frame.height, wrapped.frame.height)
         XCTAssertLessThan(wrapped.frame.height, long.frame.height)
-        XCTAssertEqual(long.frame.height, screenFrame.height)
+        XCTAssertEqual(long.frame.height, area.height)
         XCTAssertTrue(short.title.isEmpty)
         XCTAssertEqual(short.titleVisibility, .hidden)
+    }
+
+    func testAutomaticWidthAdaptsToTheWorkAreaAndReducesWrappingOnWiderScreens() {
+        let item = ClipItem(content: String(repeating: "A long phrase that can wrap onto the next line. ", count: 9))
+        let smallArea = NSRect(x: -480, y: 25, width: 480, height: 540)
+        let largeArea = NSRect(x: 0, y: -200, width: 1600, height: 900)
+        let narrow = DesktopNotePanel(item: item, screenFrame: smallArea, displayMode: .plainText)
+        let wide = DesktopNotePanel(item: item, screenFrame: largeArea, displayMode: .plainText)
+        defer { [narrow, wide].forEach { $0.close() } }
+
+        let narrowWidth = narrow.frame.width
+        let wideWidth = wide.frame.width
+        XCTAssertEqual(narrowWidth, narrow.minSize.width)
+        XCTAssertGreaterThan(narrowWidth, 160)
+        XCTAssertGreaterThan(wideWidth, narrowWidth)
+        XCTAssertLessThanOrEqual(wideWidth, 533)
+        XCTAssertLessThan(wide.frame.height, narrow.frame.height)
+        XCTAssertTrue(smallArea.contains(narrow.frame))
+        XCTAssertTrue(largeArea.contains(wide.frame))
+
+        let short = item.replacingContent(with: "Ready")
+        narrow.update(from: short)
+        wide.update(from: short)
+        XCTAssertEqual(narrow.frame.width, wide.frame.width)
+        XCTAssertLessThan(wide.frame.width, wideWidth)
+    }
+
+    func testAutomaticWidthStaysInsideTheRightEdge() {
+        let item = ClipItem(content: "Short note")
+        let area = NSRect(x: 0, y: 0, width: 1600, height: 900)
+        let note = DesktopNotePanel(item: item, screenFrame: area, displayMode: .plainText)
+        defer { note.close() }
+        let top = area.maxY - 30
+        let originalWidth = note.frame.width
+        note.setFrameTopLeftPoint(NSPoint(x: area.maxX - originalWidth, y: top))
+
+        note.update(from: item.replacingContent(with: String(repeating: "A longer line of text. ", count: 20)))
+
+        XCTAssertGreaterThan(note.frame.width, originalWidth)
+        XCTAssertLessThanOrEqual(note.frame.width, 533)
+        XCTAssertEqual(note.frame.maxX, area.maxX)
+        XCTAssertEqual(note.frame.maxY, top)
+        XCTAssertTrue(area.contains(note.frame))
+    }
+
+    func testAutomaticNoteRefitsWhenTheWorkAreaChanges() throws {
+        let screen = try XCTUnwrap(NSScreen.main?.visibleFrame)
+        let smaller = NSRect(x: screen.minX, y: screen.minY, width: min(screen.width * 0.65, 2048), height: screen.height)
+        let item = ClipItem(content: String(repeating: "A paragraph with text that wraps to fit the note. ", count: 14))
+        let note = DesktopNotePanel(item: item, screenFrame: screen, displayMode: .plainText)
+        defer { note.close() }
+        let saved = NSRect(x: smaller.minX + 40, y: smaller.maxY - 300, width: floor(smaller.width / 3), height: 250)
+        note.restorePlacement(.init(frame: saved, color: .none, usesManualSize: false), in: smaller)
+        note.orderFrontRegardless()
+        NotificationCenter.default.post(name: NSWindow.didChangeScreenNotification, object: note)
+
+        XCTAssertGreaterThan(note.frame.width, saved.width)
+        XCTAssertLessThanOrEqual(note.frame.width, max(note.minSize.width, floor(screen.width / 3)))
+        XCTAssertEqual(note.frame.maxY, saved.maxY)
+        XCTAssertTrue(screen.contains(note.frame))
+    }
+
+    func testRestoringAnOversizedNoteAppliesTheNewLimitInAutomaticMode() {
+        let area = NSRect(x: 0, y: 0, width: 1600, height: 900)
+        let item = ClipItem(content: String(repeating: "A long note with several lines of text. ", count: 12))
+        let note = DesktopNotePanel(item: item, screenFrame: area, displayMode: .plainText)
+        defer { note.close() }
+        let saved = NSRect(x: 50, y: 500, width: 640, height: 200)
+        note.restorePlacement(.init(frame: saved, color: .none, usesManualSize: false), in: area)
+        XCTAssertEqual(note.frame.width, 533)
+        XCTAssertEqual(note.frame.maxY, saved.maxY)
+        XCTAssertFalse(note.placement.usesManualSize)
+
+        note.restorePlacement(.init(frame: saved, color: .none, usesManualSize: true), in: area)
+        XCTAssertEqual(note.frame, saved)
+        XCTAssertTrue(note.placement.usesManualSize)
     }
 
     func testLongUnbrokenEmojiNoteKeepsAllTextSelectableInBothModes() throws {
         let text = String(repeating: "😀", count: 80_000)
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
-        for mode: AppSettings.DesktopNoteDisplayMode in [.plainText, .markdown] {
+        for mode: DesktopNoteDisplayMode? in [.plainText, nil] {
             let note = DesktopNotePanel(item: ClipItem(content: text), screenFrame: screenFrame, displayMode: mode)
             defer { note.close() }
             let content = try XCTUnwrap(note.contentView)
@@ -163,27 +240,29 @@ final class DesktopNoteLayoutTests: XCTestCase {
         Follow up after the release.
         """
         var item = ClipItem(content: content)
-        let note = DesktopNotePanel(item: item, screenFrame: screen, displayMode: .markdown)
+        let note = DesktopNotePanel(item: item, screenFrame: screen, displayMode: nil)
         let topLeft = NSPoint(x: screen.minX + 40, y: screen.maxY - 40)
         note.setFrameTopLeftPoint(topLeft)
         let estimatedHeight = note.frame.height
         note.makeKeyAndOrderFront(nil)
         defer { note.close() }
 
-        let view = try XCTUnwrap(note.contentView)
-        let clip = try XCTUnwrap(firstScrollView(in: view)).contentView
+        let webView = try await waitForDesktopNoteWebView(in: note)
+        let tableMetrics = """
+        [document.body.getBoundingClientRect().height, innerHeight,
+         document.querySelector('table').scrollWidth, document.querySelector('.table-scroll').clientWidth]
+        """
+        var metrics: [Double] = []
         for _ in 0..<50 {
-            if note.frame.height > estimatedHeight,
-               clip.documentRect.height <= clip.bounds.height + 1,
-               let table = firstScrollView(in: clip)?.contentView,
-               table.documentRect.width <= table.bounds.width + 1 { break }
-            try await Task.sleep(for: .milliseconds(10))
+            let result = try await webView.evaluateJavaScript(tableMetrics)
+            metrics = try XCTUnwrap(result as? [Double])
+            if metrics[0] <= metrics[1] + 1, metrics[2] <= metrics[3] + 1 { break }
+            try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertGreaterThan(note.frame.height, estimatedHeight)
-        XCTAssertGreaterThan(clip.documentRect.height, 150)
-        XCTAssertLessThanOrEqual(clip.documentRect.height, clip.bounds.height + 1)
-        let table = try XCTUnwrap(firstScrollView(in: clip)).contentView
-        XCTAssertLessThanOrEqual(table.documentRect.width, table.bounds.width + 1)
+        XCTAssertGreaterThan(metrics[0], 150)
+        XCTAssertLessThanOrEqual(metrics[0], metrics[1] + 1)
+        XCTAssertLessThanOrEqual(metrics[2], metrics[3] + 1)
         XCTAssertEqual(note.frame.minX, topLeft.x)
         XCTAssertEqual(note.frame.maxY, topLeft.y)
 
@@ -198,18 +277,16 @@ final class DesktopNoteLayoutTests: XCTestCase {
         let screen = try XCTUnwrap(NSScreen.main?.visibleFrame)
         let text = (1...6).map { "## Step \($0)\n\nReview the release notes." }.joined(separator: "\n\n")
         let item = ClipItem(content: text)
-        let note = DesktopNotePanel(item: item, screenFrame: screen, displayMode: .markdown) { _, _, _ in }
-        let saved = NSRect(x: screen.minX + 40, y: screen.maxY - 220, width: 265, height: 180)
+        let note = DesktopNotePanel(item: item, screenFrame: screen, displayMode: nil) { _, _, _ in }
+        let width = min(265, DesktopNoteContent.maximumAutomaticWidth(screenWidth: screen.width, minimumWidth: note.minSize.width))
+        let saved = NSRect(x: screen.minX + 40, y: screen.maxY - 220, width: width, height: 180)
         note.restorePlacement(DesktopNotePlacement(frame: saved, color: .none, usesManualSize: false), in: screen)
         note.makeKeyAndOrderFront(nil)
         defer { note.close() }
 
-        let view = try XCTUnwrap(note.contentView)
-        let clip = try XCTUnwrap(firstScrollView(in: view)).contentView
-        for _ in 0..<50 where clip.documentRect.height <= clip.bounds.height {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTAssertGreaterThan(clip.documentRect.height, clip.bounds.height)
+        let webView = try await waitForDesktopNoteWebView(in: note)
+        let scrollable = try await webView.evaluateJavaScript("document.documentElement.scrollHeight > innerHeight")
+        XCTAssertEqual(scrollable as? Bool, true)
         XCTAssertEqual(note.frame, saved)
         XCTAssertFalse(note.placement.usesManualSize)
 
@@ -277,6 +354,7 @@ final class DesktopNoteLayoutTests: XCTestCase {
         XCTAssertEqual(note.placement.color, .yellow)
         XCTAssertEqual(note.frame.minX, saved.minX)
         XCTAssertEqual(note.frame.maxY, saved.maxY)
+        XCTAssertLessThan(note.frame.width, saved.width)
         XCTAssertLessThan(note.frame.height, saved.height)
         XCTAssertNil(note.automaticSizeMenu(at: blank))
 
@@ -321,14 +399,11 @@ final class DesktopNoteLayoutTests: XCTestCase {
         XCTAssertEqual(resized.minX, start.minX)
         XCTAssertEqual(resized.maxY, start.maxY)
 
-        item = item.replacingContent(with: String(repeating: "A longer note body.\n\n", count: 120))
+        item = item.replacingContent(with: "# A longer note body\n\n" + String(repeating: "Note text.\n\n", count: 120))
         note.update(from: item)
         XCTAssertEqual(note.frame, resized)
 
-        let stack = try XCTUnwrap(note.contentView?.subviews.compactMap { $0 as? NSStackView }.first)
-        let showMarkdown = AppSettings.shared.localizedString("Show Markdown")
-        let button = try XCTUnwrap(stack.views.compactMap { $0 as? NSButton }.first { $0.toolTip == showMarkdown })
-        button.performClick(nil)
+        try selectDesktopNoteDisplayMode(.markdown, in: note)
         XCTAssertEqual(note.frame, resized)
     }
 
@@ -351,5 +426,29 @@ final class DesktopNoteLayoutTests: XCTestCase {
         XCTAssertEqual(titled.maxY, untitled.maxY)
 
         XCTAssertEqual(titled.height, note.minSize.height)
+    }
+}
+
+extension DesktopNoteLayoutTests {
+    func testWrappedPlainTextCanScrollToTheFinalLine() async throws {
+        let text = String(repeating: "折り返しのある文章", count: 48) + "\n最後の行"
+        let note = DesktopNotePanel(item: ClipItem(content: text), screenFrame: screenFrame, displayMode: .plainText)
+        defer { note.close() }
+        simulateDesktopNoteLiveResize(note, to: NSSize(width: 225, height: 140))
+        note.orderFrontRegardless()
+        let content = try XCTUnwrap(note.contentView)
+        content.layoutSubtreeIfNeeded()
+        let scroll = try XCTUnwrap(firstScrollView(in: content))
+        for _ in 0..<50 {
+            if note.textHitViews.allObjects.contains(where: { $0.lines.count > 20 }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let region = try XCTUnwrap(note.textHitViews.allObjects.first { $0.lines.count > 20 })
+        let lastLine = try XCTUnwrap(region.lines.last)
+        XCTAssertGreaterThan(scroll.contentView.documentRect.height, scroll.contentView.bounds.height)
+        XCTAssertFalse(region.visibleRect.contains(lastLine))
+        XCTAssertTrue(region.scrollToVisible(lastLine))
+        content.layoutSubtreeIfNeeded()
+        XCTAssertTrue(region.visibleRect.insetBy(dx: -1, dy: -1).contains(lastLine))
     }
 }

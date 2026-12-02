@@ -30,7 +30,8 @@ struct KippleMCPMain {
             "required":["content"],
             "properties":{
               "content":{"type":"string","minLength":1,"maxLength":\#(ClipboardTextLimit.maxCharacters),"description":"Exact text, up to 80,000 Unicode code points. No truncation."},
-              "title":{"type":"string","maxLength":120,"description":"Purpose of the text."}
+              "title":{"type":"string","maxLength":120,"description":"Purpose of the text."},
+              "desktopNote":{"type":"boolean","default":false,"description":"Show this item as a desktop note after registering it."}
             }
           }}
         }}
@@ -38,6 +39,7 @@ struct KippleMCPMain {
         return Tool(
             name: "kipple_add_items",
             description: "Register text in Kipple history and REPLACE the current clipboard with the first item. " +
+                "Set desktopNote on an item to also show it as a desktop note. " +
                 "Does not paste into another app or read history. Active Queue ends.",
             inputSchema: try JSONDecoder().decode(Value.self, from: Data(schema.utf8)),
             annotations: .init(readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false),

@@ -16,6 +16,7 @@ enum KippleGlassMetrics {
     static let compactInputCornerRadius: CGFloat = 8
     static let controlStrokeWidth: CGFloat = 0.6
     static let adjacentWindowSpacing: CGFloat = 16
+    static let mainWindowResizeOutset: CGFloat = 12
 
     static let mainWindowDefaultSize = NSSize(width: 420, height: 600)
     static let mainWindowMinimumSize = NSSize(width: 375, height: 520)

@@ -11,22 +11,27 @@ final class SimplifiedHotkeyManager {
 
     // MARK: - Properties
 
-    private var keyCode: UInt16 = 46 // M key default
-    private var modifiers: NSEvent.ModifierFlags = [.control, .option]
+    private var keyCode: UInt16 = 0
+    private var modifiers: NSEvent.ModifierFlags = []
     private let defaults: UserDefaults
     private var globalEventMonitor: Any?
     private var localEventMonitor: Any?
     private var isEnabled: Bool = true
-    private var startGeneration: UInt64 = 0
+    private var suspended = false
+    private var registrationFailed = false
     private var hotKeyRef: EventHotKeyRef?
     private var isHotKeyRegistered = false
     @MainActor private static var hotKeyEventHandler: EventHandlerRef?
     private static let hotKeySignature: OSType = 0x4B50484B // 'KPHK'
-    private let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    private let isRunningTests: Bool
 
     // MARK: - Initialization
 
-    private init(defaults: UserDefaults = .standard) {
+    private init(
+        defaults: UserDefaults = .standard,
+        isRunningTests: Bool = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    ) {
+        self.isRunningTests = isRunningTests
         self.defaults = defaults
         loadSettings()
         setupNotificationObservers()
@@ -44,6 +49,30 @@ final class SimplifiedHotkeyManager {
         // Restart monitoring with new hotkey
         stopMonitoring()
         startMonitoring()
+    }
+
+    var hasShortcutConflict: Bool {
+        let shortcut = KeyCombination(keyCode: keyCode, modifiers: modifiers)
+        return isEnabled && (registrationFailed || GlobalShortcutAction.history.conflicts(with: shortcut, in: defaults))
+    }
+
+    /// Apply a settings change together with its enabled state.
+    func applyShortcut(_ shortcut: KeyCombination) -> Bool {
+        guard !GlobalShortcutAction.history.conflicts(with: shortcut, in: defaults) else { return false }
+        if isEnabled, isHotKeyRegistered, keyCode == shortcut.keyCode, modifiers == shortcut.modifiers { return true }
+        var registration: EventHotKeyRef?
+        if shortcut != .disabled && !isRunningTests {
+            guard reserveHotKey(shortcut, into: &registration) == noErr else { return false }
+        }
+        stopMonitoring()
+        keyCode = shortcut.keyCode
+        modifiers = shortcut.modifiers
+        isEnabled = shortcut != .disabled
+        saveSettings()
+        hotKeyRef = registration
+        isHotKeyRegistered = registration != nil
+        if suspended { stopMonitoring() } else if isRunningTests { startMonitoring() }
+        return true
     }
 
     /// Refresh hotkey from settings
@@ -94,62 +123,52 @@ final class SimplifiedHotkeyManager {
             description += "⇧"
         }
 
-        description += keyCodeToString(keyCode)
+        description += KeyCombination(keyCode: keyCode, modifiers: modifiers).keyName ?? "?"
         return description
     }
 
     // MARK: - Private Methods
 
     private func startMonitoring() {
-        guard isEnabled else { return }
-
-        // Ensure previous monitors are removed before creating new ones
         stopMonitoring()
+        let shortcut = KeyCombination(keyCode: keyCode, modifiers: modifiers)
+        guard !suspended, isEnabled, shortcut.canRegisterGlobally else { return }
 
-        // Bump generation to invalidate any pending tasks
-        startGeneration &+= 1
-        let currentGen = startGeneration
-
-        // Add small delay to ensure cleanup is complete
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
-            // Abort if state changed while queued
-            guard self.isEnabled, currentGen == self.startGeneration else { return }
-            // Abort if cleared
-            guard self.keyCode != 0, !self.modifiers.isEmpty else { return }
-
-            if !self.isRunningTests && self.registerHotKey() {
+        if isRunningTests {
+            isHotKeyRegistered = true
+        } else {
+            let status = reserveHotKey(shortcut, into: &hotKeyRef)
+            if status == noErr {
+                isHotKeyRegistered = true
                 return
             }
-
-            if self.isRunningTests {
-                self.isHotKeyRegistered = true
+            if status == eventHotKeyExistsErr || status == eventHotKeyInvalidErr {
+                registrationFailed = true
+                return
             }
+        }
 
-            // Registration failure fallback. Global key monitoring requires accessibility access;
-            // RegisterEventHotKey above does not require it.
-            self.globalEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                self?.handleKeyEvent(event)
-            }
+        // Fall back to event monitors only when Carbon itself is unavailable.
+        self.globalEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.handleKeyEvent(event)
+        }
 
-            // Also add local monitor as fallback (works when app is active)
-            self.localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self = self else { return event }
-                self.handleKeyEvent(event)
-                // Return nil to consume the event if it matches our hotkey
-                let eventKeyCode = event.keyCode
-                let eventModifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-                if self.keyCode != 0, !self.modifiers.isEmpty,
-                   eventKeyCode == self.keyCode && eventModifiers == self.modifiers {
-                    return nil
-                }
-                return event
+        // Also add local monitor as fallback (works when app is active)
+        self.localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self = self else { return event }
+            self.handleKeyEvent(event)
+            // Return nil to consume the event if it matches our hotkey
+            let eventKeyCode = event.keyCode
+            let eventModifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if eventKeyCode == self.keyCode && eventModifiers == self.modifiers {
+                return nil
             }
+            return event
         }
     }
 
     private func stopMonitoring() {
-        startGeneration &+= 1
+        registrationFailed = false
         if let hotKeyRef {
             UnregisterEventHotKey(hotKeyRef)
             self.hotKeyRef = nil
@@ -186,23 +205,13 @@ final class SimplifiedHotkeyManager {
     }
 
     @MainActor
-    private func registerHotKey() -> Bool {
-        // Do not register for empty/cleared values
-        guard keyCode != 0, !modifiers.isEmpty else { return false }
-        guard installHotKeyHandlerIfNeeded() else {
-            Logger.shared.error("Main hotkey handler could not be installed.")
-            return false
-        }
-
-        let id = EventHotKeyID(signature: SimplifiedHotkeyManager.hotKeySignature, id: 1)
-        let status = RegisterEventHotKey(UInt32(keyCode), carbonFlags(from: modifiers), id, GetEventDispatcherTarget(), 0, &hotKeyRef)
-        if status != noErr {
-            hotKeyRef = nil
-            isHotKeyRegistered = false
-            return false
-        }
-        isHotKeyRegistered = true
-        return true
+    private func reserveHotKey(_ shortcut: KeyCombination, into registration: inout EventHotKeyRef?) -> OSStatus {
+        guard installHotKeyHandlerIfNeeded() else { return OSStatus(eventInternalErr) }
+        let id = EventHotKeyID(signature: Self.hotKeySignature, id: 1)
+        return RegisterEventHotKey(
+            UInt32(shortcut.keyCode), carbonFlags(from: shortcut.modifiers), id,
+            GetEventDispatcherTarget(), UInt32(kEventHotKeyExclusive), &registration
+        )
     }
 
     @MainActor
@@ -238,7 +247,7 @@ final class SimplifiedHotkeyManager {
     private func handleCarbonHotKey(with identifier: UInt32) {
         guard identifier == 1 else { return }
         guard isHotKeyRegistered else { return }
-        guard keyCode != 0, !modifiers.isEmpty else { return }
+        guard !modifiers.isEmpty else { return }
         SimplifiedHotkeyManager.scheduleToggleNotification()
     }
 
@@ -277,25 +286,10 @@ final class SimplifiedHotkeyManager {
     }
 
     private func loadSettings() {
-        // Use the same keys as HotkeyManager for compatibility
-        if let savedKeyCode = (defaults.object(forKey: "hotkeyKeyCode")
-            ?? defaults.object(forKey: "KippleHotkeyCode")) as? Int {
-            keyCode = UInt16(savedKeyCode)
-        }
-
-        if let savedModifiers = (defaults.object(forKey: "hotkeyModifierFlags")
-            ?? defaults.object(forKey: "KippleHotkeyModifiers")) as? UInt {
-            modifiers = NSEvent.ModifierFlags(rawValue: savedModifiers)
-        }
-
-        // If either keyCode or modifiers are cleared, treat as disabled regardless of saved flag
-        let cleared = (keyCode == 0) || modifiers.isEmpty
-        if let savedEnabled = (defaults.object(forKey: "enableHotkey")
-            ?? defaults.object(forKey: "KippleHotkeyEnabled")) as? Bool {
-            isEnabled = savedEnabled && !cleared
-        } else {
-            isEnabled = !cleared
-        }
+        let shortcut = GlobalShortcutAction.history.stored(in: defaults)
+        keyCode = shortcut.keyCode
+        modifiers = shortcut.modifiers
+        isEnabled = !modifiers.isEmpty && GlobalShortcutAction.historyEnabled(in: defaults)
     }
 
     private func saveSettings() {
@@ -353,48 +347,23 @@ final class SimplifiedHotkeyManager {
     }
 
     @objc private func handleSuspendRecording() {
+        suspended = true
         stopMonitoring()
     }
 
     @objc private func handleResumeRecording() {
+        suspended = false
         refreshHotkeys()
     }
 
-    private func keyCodeToString(_ keyCode: UInt16) -> String {
-        switch keyCode {
-        case 0: return "A"
-        case 1: return "S"
-        case 2: return "D"
-        case 3: return "F"
-        case 4: return "H"
-        case 5: return "G"
-        case 6: return "Z"
-        case 7: return "X"
-        case 8: return "C"
-        case 9: return "V"
-        case 11: return "B"
-        case 12: return "Q"
-        case 13: return "W"
-        case 14: return "E"
-        case 15: return "R"
-        case 16: return "Y"
-        case 17: return "T"
-        case 31: return "O"
-        case 32: return "U"
-        case 34: return "I"
-        case 35: return "P"
-        case 37: return "L"
-        case 38: return "J"
-        case 40: return "K"
-        case 45: return "N"
-        case 46: return "M"
-        default: return "?"
-        }
+    isolated deinit {
+        stopMonitoring()
+        NotificationCenter.default.removeObserver(self)
     }
 
     #if DEBUG
-    static func makeForTesting(defaults: UserDefaults) -> SimplifiedHotkeyManager {
-        SimplifiedHotkeyManager(defaults: defaults)
+    static func makeForTesting(defaults: UserDefaults, isRunningTests: Bool = true) -> SimplifiedHotkeyManager {
+        SimplifiedHotkeyManager(defaults: defaults, isRunningTests: isRunningTests)
     }
 
     func debug_processCarbonHotKeyEvent(signature: OSType, identifier: UInt32) -> OSStatus {

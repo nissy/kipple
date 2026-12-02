@@ -62,7 +62,7 @@ final class SimpleLineNumberCoordinator: NSObject, NSTextViewDelegate, @preconcu
         
         // テキストコンテナのパディングを更新
         let verticalPadding = FontManager.currentEditorLayoutSettings().verticalPadding
-        textView.textContainerInset = NSSize(width: 8, height: verticalPadding)
+        textView.textContainerInset.height = verticalPadding
         
         if let storage = textView.textStorage, storage.length > 0 {
             let range = NSRange(location: 0, length: storage.length)

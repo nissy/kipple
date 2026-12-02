@@ -9,11 +9,6 @@ final class DesktopNoteEditorTests: XCTestCase {
 
     func testSwitchingFromTheEditorSavesTheOriginalMarkdownSource() async throws {
         let screen = try XCTUnwrap(NSScreen.main)
-        let settings = AppSettings.shared
-        let previous = settings.desktopNoteDefaultDisplayMode
-        settings.desktopNoteDefaultDisplayMode = .markdown
-        defer { settings.desktopNoteDefaultDisplayMode = previous }
-
         let service = ModernClipboardService(testRepository: try SwiftDataRepository.make(inMemory: true))
         let adapter = ModernClipboardServiceAdapter(modernService: service, refreshPeriodically: false)
         let coordinator = DesktopNoteWindowCoordinator(adapter: adapter)
@@ -25,31 +20,30 @@ final class DesktopNoteEditorTests: XCTestCase {
         let note = try XCTUnwrap(NSApp.windows.first { $0.title == title } as? DesktopNotePanel)
         defer { note.close() }
 
-        let stack = try XCTUnwrap(note.contentView?.subviews.compactMap { $0 as? NSStackView }.first)
-        let showPlainText = settings.localizedString("Show Plain Text")
-        let button = try XCTUnwrap(stack.views.compactMap { $0 as? NSButton }.first { $0.toolTip == showPlainText })
+        let button = try XCTUnwrap(note.displayModeButton)
         XCTAssertNotNil(button.image)
+        XCTAssertEqual(button.title, "Markdown")
         XCTAssertEqual(adapter.history.first?.content, source)
 
         try desktopNoteEditButton(in: note).performClick(nil)
         let editor = try XCTUnwrap(note.firstResponder as? NSTextView)
         XCTAssertEqual(editor.string, source)
+        XCTAssertEqual(button.title, "Plain text")
 
         let edited = "# Heading\n\n**Edited** Markdown text"
         editor.string = edited
         note.editor?.titleField.stringValue = "Updated Markdown title"
-        let showMarkdown = settings.localizedString("Show Markdown")
-        button.performClick(nil)
-        for _ in 0..<30 where button.toolTip != showMarkdown {
+        try selectDesktopNoteDisplayMode(.plainText, in: note)
+        for _ in 0..<30 where note.displayMode != .plainText {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(adapter.history.first?.content, edited)
         XCTAssertEqual(adapter.history.first?.title, "Updated Markdown title")
         XCTAssertEqual(note.title, "Updated Markdown title")
-        XCTAssertEqual(button.toolTip, showMarkdown)
+        XCTAssertEqual(note.displayMode, .plainText)
 
-        button.performClick(nil)
-        XCTAssertEqual(button.toolTip, showPlainText)
+        try selectDesktopNoteDisplayMode(.markdown, in: note)
+        XCTAssertEqual(note.displayMode, .markdown)
         XCTAssertEqual(adapter.history.first?.content, edited)
     }
 

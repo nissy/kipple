@@ -7,27 +7,32 @@ struct ClipDetailsView: View {
     private let target: ClipItemEditorWindow.Target
     let onClose: () -> Void
     let onSavingChanged: (Bool) -> Void
-    @ObservedObject private var adapter = ModernClipboardServiceAdapter.shared
+    @ObservedObject private var adapter: ModernClipboardServiceAdapter
     @ObservedObject private var categoryStore = UserCategoryStore.shared
     @ObservedObject private var fontManager = FontManager.shared
     @ObservedObject private var appSettings = AppSettings.shared
-    @Environment(\.colorScheme) private var colorScheme
-    @FocusState private var isTitleFocused: Bool
+    private enum Field { case title, content }
+    @FocusState private var focused: Field?
+    @State private var showsCategoryPicker = false
+    @State private var showsDetails = false
+    @State private var removedFields: Set<ClipDetailField> = []
     @State private var title: String
     @State private var content: String
     @State private var categoryChanges: [UUID: Bool] = [:]
-    @State private var errorMessage: LocalizedStringKey?
+    @State private var saveError: (any Error)?
     @State private var isSaving = false
 
     init(
         item: ClipItem?,
         target: ClipItemEditorWindow.Target,
+        adapter: ModernClipboardServiceAdapter,
         onClose: @escaping () -> Void,
         onSavingChanged: @escaping (Bool) -> Void
     ) {
         originalItem = item ?? ClipItem(content: "", sourceApp: "Kipple", isFromEditor: true)
         editingItemID = item?.id
         self.target = target
+        self.adapter = adapter
         self.onClose = onClose
         self.onSavingChanged = onSavingChanged
         _title = State(initialValue: item?.title ?? "")
@@ -41,239 +46,211 @@ struct ClipDetailsView: View {
     private var canSave: Bool { !isSaving && currentItem != nil && (editingItemID != nil || !content.isEmpty) }
     private var editedTitle: String? { title == (originalItem.title ?? "") ? nil : title }
     private var editedContent: String? { content == originalItem.content ? nil : content }
-    private let accent = ClipEditorButtonStyle.accent
-    private let fieldShape = RoundedRectangle(cornerRadius: KippleGlassMetrics.inputCornerRadius)
-
-    private var windowSurface: Color {
-        colorScheme == .dark ? Color(nsColor: .windowBackgroundColor) : Color(red: 0.925, green: 0.958, blue: 0.959)
-    }
-
-    private var titleBarFill: Color {
-        colorScheme == .dark ? Color(nsColor: .underPageBackgroundColor) : Color(red: 0.94, green: 0.95, blue: 0.95)
-    }
-
-    private var fieldFill: Color {
-        colorScheme == .dark ? .white.opacity(0.055) : Color(nsColor: .textBackgroundColor).opacity(0.82)
-    }
-    private var fieldBorder: Color { .primary.opacity(0.17) }
-    private var rulerFill: NSColor {
-        if colorScheme == .dark { return .white.withAlphaComponent(0.045) }
-        return NSColor(srgbRed: 0.93, green: 0.94, blue: 0.95, alpha: 1)
-    }
 
     var body: some View {
-        GeometryReader { geometry in
+        GeometryReader { window in
             let defaultHeight = ClipItemEditorWindow.initialContentSize(for: target).height
-            let extraHeight = max(0, geometry.size.height - defaultHeight)
+            let extraHeight = max(0, window.size.height - defaultHeight)
             VStack(spacing: 0) {
                 Text(LocalizedStringKey(target.titleKey))
                     .font(.system(size: 13, weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .frame(height: 32)
-                    .background(titleBarFill)
                     .allowsHitTesting(false)
                     .accessibilityAddTraits(.isHeader)
                 Divider()
-                form(editorHeight: ClipItemEditorWindow.preferredEditorHeight + extraHeight)
+                GeometryReader { geometry in
+                    ScrollView {
+                        if let item = currentItem {
+                            editor(for: item, viewportHeight: geometry.size.height, extraHeight: extraHeight)
+                        } else {
+                            Text("Item unavailable").padding()
+                        }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
+                Divider()
+                footer
             }
         }
+        .background(Color(nsColor: .windowBackgroundColor))
         .ignoresSafeArea(.container, edges: .top)
-        .defaultFocus($isTitleFocused, true)
         .environment(\.locale, appSettings.appLocale)
     }
 
-    private func form(editorHeight: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                Group {
-                    if let item = currentItem {
-                        editor(for: item, height: editorHeight)
-                    } else {
-                        Text("Item unavailable")
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 18)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-
-            Divider()
-            VStack(alignment: .leading, spacing: 10) {
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.callout)
-                        .foregroundStyle(.red)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                footer
-            }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 12)
-        }
-        .background(windowSurface)
-    }
-
     private var footer: some View {
-        HStack(spacing: 12) {
-            Spacer(minLength: 0)
-            Button(action: cancel) {
-                Text("Cancel").frame(minWidth: 86)
+        VStack(alignment: .leading, spacing: 8) {
+            if let saveError {
+                Text(LocalizedStringKey(clipItemEditErrorMessage(saveError))).font(.callout).foregroundStyle(.red)
             }
-            .buttonStyle(ClipEditorButtonStyle(fill: fieldFill, foreground: .primary, border: fieldBorder))
-            .disabled(isSaving)
-            Button(action: save) {
-                Text("Save").frame(minWidth: 68)
-            }
-            .buttonStyle(ClipEditorButtonStyle(fill: accent, foreground: .white, border: .clear))
-            .keyboardShortcut(.return, modifiers: .command)
-            .disabled(!canSave)
-        }
-    }
-
-    private func editor(for item: ClipItem, height: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                sectionTitle("Title")
-                TextField("Title", text: $title)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 14))
-                    .padding(.horizontal, 11)
-                    .frame(height: 31)
-                    .background(fieldFill, in: fieldShape)
-                    .overlay {
-                        fieldShape.strokeBorder(isTitleFocused ? accent.opacity(0.65) : fieldBorder)
-                            .allowsHitTesting(false)
-                    }
-                    .focused($isTitleFocused)
-                    .onSubmit(save)
+            HStack(spacing: 10) {
+                Spacer()
+                Button(action: cancel) { Text("Cancel").frame(minWidth: 66) }
+                    .buttonStyle(ClipEditorButtonStyle(fill: .clear, foreground: .primary,
+                                                       border: Color(nsColor: .separatorColor), height: 28))
                     .disabled(isSaving)
+                Button(action: save) { Text("Save").frame(minWidth: 48) }
+                    .buttonStyle(ClipEditorButtonStyle(fill: .accentColor, foreground: .white,
+                                                       border: .clear, height: 28))
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(!canSave)
             }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+    }
 
-            VStack(alignment: .leading, spacing: 6) {
-                sectionTitle("Content")
-                SimpleLineNumberView(
-                    text: $content,
-                    font: fontManager.editorFont,
-                    isEditable: !isSaving,
-                    onDoubleClick: nil,
-                    onEscape: cancel,
-                    textColor: .textColor,
-                    rulerBackgroundColor: rulerFill,
-                    onScrollChange: nil
-                )
-                .accessibilityLabel(Text("Content"))
-                .frame(height: height)
-                .background(fieldFill, in: fieldShape)
-                .clipShape(fieldShape)
-                .overlay { fieldShape.strokeBorder(fieldBorder).allowsHitTesting(false) }
-
-                if item.richText != nil, editedContent != nil {
-                    Text("Content changes are saved as plain text.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+    private func editor(for item: ClipItem, viewportHeight: CGFloat, extraHeight: CGFloat) -> some View {
+        let minimumHeight = showsDetails ? ClipItemEditorWindow.editorHeight(lines: 3) : ClipItemEditorWindow.editorHeight() + extraHeight
+        return VStack(alignment: .leading, spacing: 0) {
+            TextField("Title", text: $title)
+                .kippleRoundedTextFieldStyle()
+                .frame(height: 26)
+                .focused($focused, equals: .title)
+                .accessibilityLabel(Text("Title"))
+                .onChange(of: title) {
+                    if case .invalidTitle = saveError as? ClipItemEditError, MCPInputValidation.isValidTitle(title) {
+                        saveError = nil
+                    }
                 }
+                .onSubmit { focused = .content }
+            bodyField
+                .frame(minHeight: minimumHeight, maxHeight: showsDetails ? .infinity : minimumHeight)
+                .padding(.top, 6)
+            if item.richText != nil, editedContent != nil {
+                Text("Content changes are saved as plain text.").font(.caption).foregroundStyle(.secondary)
             }
+            categoryRow(for: item)
+                .padding(.top, 12)
+            Divider().padding(.vertical, 7)
+            DisclosureGroup(isExpanded: $showsDetails) {
+                metadata(for: item)
+            } label: {
+                Text("Item metadata")
+            }
+        }
+        .disabled(isSaving)
+        .padding(.horizontal, 22)
+        .padding(.top, 16)
+        .padding(.bottom, 10)
+        .frame(minHeight: viewportHeight, alignment: .topLeading)
+    }
 
-            Divider()
-            categoryPicker(for: item)
-            Divider()
-            metadata(for: item)
+    private var bodyField: some View {
+        let shape = RoundedRectangle(cornerRadius: KippleGlassMetrics.inputCornerRadius, style: .continuous)
+        return SimpleLineNumberView(
+            text: $content, font: fontManager.editorFont, isEditable: !isSaving,
+            onDoubleClick: nil, onEscape: cancel, onScrollChange: nil
+        )
+        .focused($focused, equals: .content)
+        .accessibilityLabel(Text("Content"))
+        .background(Color(nsColor: .textBackgroundColor))
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color(nsColor: .separatorColor)).allowsHitTesting(false))
+    }
+
+    private func categoryRow(for item: ClipItem) -> some View {
+        let base = editedContent.map { item.categoryIDs(forDraftContent: $0) } ?? item.categoryIDs
+        let selected = categoryStore.assignable().filter { categoryChanges[$0.id] ?? base.contains($0.id) }
+        return HStack(spacing: 12) {
+            Button {
+                showsCategoryPicker = true
+            } label: {
+                CategoryLabelsLayout(spacing: 10) {
+                    if selected.isEmpty {
+                        categoryLabel(Text("Categories"), icon: "tag", showsChevron: true)
+                    }
+                    ForEach(selected) { category in
+                        categoryLabel(Text(verbatim: category.name), icon: categoryStore.iconName(for: category),
+                                      showsChevron: category.id == selected.last?.id)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(Text("Edit categories"))
+            .accessibilityValue(Text(verbatim: selected.map(\.name).joined(separator: ", ")))
+            .popover(isPresented: $showsCategoryPicker) {
+                HistoryCategoryChecklist { id in
+                    let enabled = base.contains(id)
+                    return Binding(
+                        get: { categoryChanges[id] ?? enabled },
+                        set: { categoryChanges[id] = $0 == enabled ? nil : $0 }
+                    )
+                }
+                .padding(12)
+                .frame(width: 250)
+            }
+            Text("\(content.count.formatted(.number.locale(appSettings.appLocale))) characters")
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .fixedSize()
         }
     }
 
-    private func sectionTitle(_ key: LocalizedStringKey) -> some View {
-        Text(key).font(.subheadline.weight(.semibold))
+    private func categoryLabel(_ name: Text, icon: String, showsChevron: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+            name.lineLimit(1)
+            if showsChevron {
+                Image(systemName: "chevron.down").font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+            }
+        }
     }
 
     private func metadata(for item: ClipItem) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("Item metadata")
-            VStack(alignment: .leading, spacing: 7) {
-                if let sourceApp = HistoryItemPreviewContent.visibleSourceApp(for: item) {
-                    metadataRow("Source") {
-                        Text(verbatim: sourceApp).help(sourceApp)
-                    }
-                }
-                if let windowTitle = HistoryItemPreviewContent.visibleWindowTitle(for: item) {
-                    metadataRow("Source window") {
-                        Text(verbatim: windowTitle).help(windowTitle)
-                    }
-                }
-                if let url = item.metadata?.sourceWebURL {
-                    metadataRow("Source Link") {
-                        HistorySourceLink(url: url, maxLines: nil)
-                    }
-                }
-                if editingItemID != nil, let createdAt = item.metadata?.createdAt {
-                    metadataRow("Registered") {
-                        metadataDate(createdAt)
-                    }
-                }
-                if editingItemID != nil {
-                    metadataRow("Copied at") {
-                        metadataDate(item.timestamp)
-                    }
-                }
-                metadataRow("Character count") {
-                    Text(content.count, format: .number)
-                }
+        let fields = ClipDetailField.allCases.filter {
+            !removedFields.contains($0) && detailValue($0, item: item) != nil
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            if fields.isEmpty {
+                Text("No details").foregroundStyle(.secondary)
             }
-            .font(.callout)
-            .monospacedDigit()
-        }
-    }
-
-    private func metadataRow<Value: View>(
-        _ key: LocalizedStringKey, @ViewBuilder value: () -> Value
-    ) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(key)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(width: 104, alignment: .leading)
-            value()
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private func metadataDate(_ date: Date) -> some View {
-        Text(date, format: .dateTime.month(.defaultDigits).day().hour(.twoDigits(amPM: .abbreviated)).minute())
-            .help(date.formatted(.dateTime.locale(appSettings.appLocale)))
-    }
-
-    private func categoryPicker(for item: ClipItem) -> some View {
-        let currentSelection = editedContent.map { item.categoryIDs(forDraftContent: $0) } ?? item.categoryIDs
-        let initialSelection = originalItem.categoryIDs
-        let categories = categoryStore.assignable()
-        let ordered = categories.filter { initialSelection.contains($0.id) }
-            + categories.filter { !initialSelection.contains($0.id) }
-        return VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("Categories")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], alignment: .leading, spacing: 4) {
-                ForEach(ordered) { category in
-                    let isInitiallySelected = currentSelection.contains(category.id)
-                    Toggle(isOn: Binding(
-                        get: { categoryChanges[category.id] ?? isInitiallySelected },
-                        set: { enabled in categoryChanges[category.id] = enabled == isInitiallySelected ? nil : enabled }
-                    )) {
-                        HStack(spacing: 8) {
-                            Image(systemName: categoryStore.iconName(for: category))
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 18)
-                                .accessibilityHidden(true)
-                            Text(verbatim: category.name).lineLimit(2)
-                        }
-                        .help(category.name)
+            ForEach(fields, id: \.self) { field in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: field.symbol).foregroundStyle(.secondary).frame(width: 18)
+                    Text(LocalizedStringKey(field.labelKey))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 100, alignment: .leading)
+                    if field == .sourceLink, let url = item.metadata?.sourceWebURL {
+                        HistorySourceLink(url: url, maxLines: 2)
+                    } else {
+                        Text(verbatim: detailValue(field, item: item) ?? "").textSelection(.enabled)
                     }
-                    .toggleStyle(ClipEditorCheckboxStyle(tint: accent, fill: fieldFill, border: fieldBorder))
+                    Spacer(minLength: 4)
+                    let action = Text("Remove \(appSettings.localizedString(field.labelKey))")
+                    Button {
+                        removedFields.insert(field)
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 12))
+                            .frame(width: 26, height: 21)
+                            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color(nsColor: .separatorColor)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(action)
+                    .help(action)
                 }
+                .padding(.vertical, 4)
+                if field != fields.last { Divider() }
             }
-            .padding(2)
         }
-        .disabled(isSaving)
+        .font(.body)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func detailValue(_ field: ClipDetailField, item: ClipItem) -> String? {
+        let date: Date?
+        switch field {
+        case .sourceApp: return HistoryItemPreviewContent.visibleSourceApp(for: item)
+        case .windowTitle: return HistoryItemPreviewContent.visibleWindowTitle(for: item)
+        case .sourceLink: return item.metadata?.sourceWebURL?.absoluteString
+        case .registeredAt: date = editingItemID == nil ? nil : item.metadata?.createdAt
+        case .copiedAt: date = editingItemID == nil ? nil : item.copiedAt
+        }
+        return date?.formatted(.dateTime.locale(appSettings.appLocale).year().month().day().hour().minute())
     }
 
     private func cancel() {
@@ -288,7 +265,7 @@ struct ClipDetailsView: View {
         let content = editedContent
         isSaving = true
         onSavingChanged(true)
-        errorMessage = nil
+        saveError = nil
         Task {
             defer {
                 isSaving = false
@@ -297,10 +274,12 @@ struct ClipDetailsView: View {
             do {
                 if let editingItemID {
                     try await adapter.updateDetails(
-                        itemID: editingItemID, title: title, content: content, categoryChanges: changes
+                        itemID: editingItemID, title: title, content: content, categoryChanges: changes, removing: removedFields
                     )
                 } else {
-                    try await adapter.createHistoryItem(title: title, content: content ?? "", categoryChanges: changes)
+                    try await adapter.createHistoryItem(
+                        title: title, content: content ?? "", categoryChanges: changes, removing: removedFields
+                    )
                 }
                 onClose()
             } catch {
@@ -308,7 +287,7 @@ struct ClipDetailsView: View {
                     let availableIDs = Set(categoryStore.assignable().map(\.id))
                     categoryChanges = categoryChanges.filter { availableIDs.contains($0.key) }
                 }
-                errorMessage = LocalizedStringKey(clipItemEditErrorMessage(error))
+                saveError = error
             }
         }
     }
@@ -328,8 +307,6 @@ func clipItemEditErrorMessage(_ error: Error) -> String {
 }
 
 struct ClipEditorButtonStyle: ButtonStyle {
-    static let accent = Color(red: 0.09, green: 0.40, blue: 0.37)
-
     let fill: Color
     let foreground: Color
     let border: Color
@@ -351,41 +328,24 @@ struct ClipEditorButtonStyle: ButtonStyle {
     }
 }
 
-private struct ClipEditorCheckboxStyle: ToggleStyle {
-    let tint: Color
-    let fill: Color
-    let border: Color
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        Button {
-            configuration.isOn.toggle()
-        } label: {
-            HStack(spacing: 10) {
-                let shape = RoundedRectangle(cornerRadius: 4)
-                shape
-                    .fill(configuration.isOn ? tint : fill)
-                    .overlay(shape.strokeBorder(configuration.isOn ? .clear : border))
-                    .overlay {
-                        if configuration.isOn {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                    }
-                    .frame(width: 16, height: 16)
-                    .accessibilityHidden(true)
-                configuration.label
-                Spacer(minLength: 0)
-            }
-            .frame(minHeight: 23)
-            .contentShape(Rectangle())
+private extension ClipDetailField {
+    var labelKey: String {
+        switch self {
+        case .sourceApp: "Source application"
+        case .windowTitle: "Window title"
+        case .sourceLink: "Source Link"
+        case .registeredAt: "First registered"
+        case .copiedAt: "Copied at"
         }
-        .buttonStyle(.plain)
-        .opacity(isEnabled ? 1 : 0.45)
-        .accessibilityRepresentation {
-            Toggle(isOn: configuration.$isOn) { configuration.label }
-                .toggleStyle(.checkbox)
+    }
+
+    var symbol: String {
+        switch self {
+        case .sourceApp: "square.grid.2x2"
+        case .windowTitle: "macwindow"
+        case .sourceLink: "link"
+        case .registeredAt: "calendar"
+        case .copiedAt: "document.on.document"
         }
     }
 }

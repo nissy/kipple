@@ -37,9 +37,12 @@ final class PlainTextPasteHotkeyTests: XCTestCase {
         XCTAssertFalse(manager.isRegistered)
         XCTAssertFalse(manager.registrationFailed, "Missing permission is not a shortcut conflict")
         XCTAssertEqual(manager.apply(keyCode: 37, modifiers: testModifiers), .permissionRequired)
-        XCTAssertEqual(manager.apply(keyCode: 0, modifiers: []), .permissionRequired)
         XCTAssertEqual(manager.shortcut, previous)
         XCTAssertEqual(defaults.integer(forKey: PlainTextPasteHotkey.keyCodeDefaultsKey), 40)
+        XCTAssertNil(manager.apply(keyCode: 0, modifiers: []))
+        XCTAssertEqual(manager.shortcut, .disabled)
+        XCTAssertEqual(makeManager().shortcut, .disabled)
+        XCTAssertFalse(manager.isRegistered)
     }
 
     func testCustomShortcutPersistsIncludingTheAKey() {
@@ -121,10 +124,12 @@ final class PlainTextPasteHotkeyTests: XCTestCase {
         XCTAssertEqual(manager.shortcut.keyCode, 37)
     }
 
-    func testCommandVAndOtherKippleShortcutsCannotBeAssigned() {
+    func testStandardClipboardCommandsAndOtherKippleShortcutsCannotBeAssigned() {
         let manager = makeManager()
         manager.register()
-        XCTAssertEqual(manager.apply(keyCode: 9, modifiers: .command), .shortcutUnavailable)
+        for keyCode: UInt16 in [8, 7, 9] {
+            XCTAssertEqual(manager.apply(keyCode: keyCode, modifiers: .command), .shortcutUnavailable)
+        }
         defaults.set(37, forKey: "hotkeyKeyCode")
         defaults.set(Int(testModifiers.rawValue), forKey: "hotkeyModifierFlags")
         XCTAssertEqual(manager.apply(keyCode: 37, modifiers: testModifiers), .shortcutUnavailable)
@@ -133,6 +138,40 @@ final class PlainTextPasteHotkeyTests: XCTestCase {
         XCTAssertEqual(manager.apply(keyCode: 38, modifiers: testModifiers), .shortcutUnavailable)
         XCTAssertEqual(manager.shortcut.keyCode, 40)
         XCTAssertTrue(manager.isRegistered)
+    }
+
+    func testOldGlobalShortcutsDoNotOverrideTypingOrClipboardCommandsOnLaunch() {
+        let invalid = [
+            KeyCombination(keyCode: 8, modifiers: .command),
+            KeyCombination(keyCode: 7, modifiers: .command),
+            KeyCombination(keyCode: 9, modifiers: .command),
+            KeyCombination(keyCode: 38, modifiers: .shift)
+        ]
+        for combination in invalid {
+            for action in GlobalShortcutAction.allCases {
+                defaults.set(Int(combination.keyCode), forKey: action.keyCodeKey)
+                defaults.set(Int(combination.modifiers.rawValue), forKey: action.modifiersKey)
+                XCTAssertEqual(action.stored(in: defaults), .disabled)
+            }
+            defaults.set(true, forKey: PlainTextPasteHotkey.swapsFormattingDefaultsKey)
+            let paste = makeManager()
+            paste.register()
+            XCTAssertFalse(paste.isRegistered)
+            XCTAssertFalse(paste.swapsPasteFormatting)
+            XCTAssertNil(paste.apply(keyCode: 40, modifiers: testModifiers))
+            XCTAssertFalse(makeManager().swapsPasteFormatting)
+        }
+    }
+
+    func testInvalidStoredKeyNeverBecomesADifferentShortcut() {
+        for action in GlobalShortcutAction.allCases {
+            defaults.set(-1, forKey: action.keyCodeKey)
+            defaults.set(Int(NSEvent.ModifierFlags.command.rawValue), forKey: action.modifiersKey)
+            XCTAssertEqual(action.stored(in: defaults), .disabled)
+            defaults.set(38, forKey: action.keyCodeKey)
+            defaults.set(-1, forKey: action.modifiersKey)
+            XCTAssertEqual(action.stored(in: defaults), .disabled)
+        }
     }
 
     func testExternalShortcutConflictKeepsThePreviousWorkingShortcut() {

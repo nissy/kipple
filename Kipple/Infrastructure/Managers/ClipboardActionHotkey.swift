@@ -15,12 +15,7 @@ final class ClipboardActionHotkey: ObservableObject {
         }
     }
 
-    struct Shortcut: Equatable {
-        let keyCode: UInt16
-        let modifiers: NSEvent.ModifierFlags
-
-        static let disabled = Shortcut(keyCode: 0, modifiers: [])
-    }
+    typealias Shortcut = KeyCombination
 
     enum ConfigurationError: Equatable {
         case modifierRequired, unavailable
@@ -34,8 +29,7 @@ final class ClipboardActionHotkey: ObservableObject {
     var onTrigger: (() -> Void)?
 
     private let action: Action
-    private let keyCodeKey: String
-    private let modifiersKey: String
+    private let shortcutAction: GlobalShortcutAction
     private let defaults: UserDefaults
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
@@ -46,11 +40,8 @@ final class ClipboardActionHotkey: ObservableObject {
     init(action: Action, defaults: UserDefaults = .standard) {
         self.action = action
         self.defaults = defaults
-        keyCodeKey = "\(action.rawValue)HotkeyKeyCode"
-        modifiersKey = "\(action.rawValue)HotkeyModifierFlags"
-        let keyCode = UInt16(exactly: defaults.integer(forKey: keyCodeKey)) ?? 0
-        let modifiers = NSEvent.ModifierFlags(rawValue: UInt(clamping: defaults.integer(forKey: modifiersKey)))
-        shortcut = modifiers.isEmpty ? .disabled : Shortcut(keyCode: keyCode, modifiers: modifiers)
+        shortcutAction = action == .textComparison ? .comparison : .desktopNote
+        shortcut = shortcutAction.stored(in: defaults)
         observe("SuspendGlobalHotkeyCapture") {
             $0.suspended = true
             $0.unregister()
@@ -63,7 +54,7 @@ final class ClipboardActionHotkey: ObservableObject {
 
     func register() {
         guard onTrigger != nil, !suspended, hotKey == nil, shortcut != .disabled else { return }
-        registrationFailed = conflicts(with: shortcut) || !register(shortcut)
+        registrationFailed = shortcutAction.conflicts(with: shortcut, in: defaults) || !register(shortcut)
     }
 
     func apply(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> ConfigurationError? {
@@ -71,43 +62,16 @@ final class ClipboardActionHotkey: ObservableObject {
         if candidate == .disabled {
             unregister()
         } else {
-            guard !modifiers.isDisjoint(with: [.command, .control, .option]) else { return .modifierRequired }
-            guard !conflicts(with: candidate) else { return .unavailable }
+            guard !modifiers.isDisjoint(with: KeyCombination.globalModifiers) else { return .modifierRequired }
+            guard !shortcutAction.conflicts(with: candidate, in: defaults) else { return .unavailable }
             guard candidate == shortcut && hotKey != nil || register(candidate) else { return .unavailable }
         }
         shortcut = candidate
-        defaults.set(Int(candidate.keyCode), forKey: keyCodeKey)
-        defaults.set(Int(candidate.modifiers.rawValue), forKey: modifiersKey)
+        defaults.set(Int(candidate.keyCode), forKey: shortcutAction.keyCodeKey)
+        defaults.set(Int(candidate.modifiers.rawValue), forKey: shortcutAction.modifiersKey)
         registrationFailed = false
         if suspended { unregister() }
         return nil
-    }
-
-    static func reserves(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
-        comparison.uses(keyCode: keyCode, modifiers: modifiers) || desktopNote.uses(keyCode: keyCode, modifiers: modifiers)
-    }
-
-    private func uses(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
-        shortcut != .disabled && shortcut == Shortcut(keyCode: keyCode, modifiers: modifiers)
-    }
-
-    private func conflicts(with candidate: Shortcut) -> Bool {
-        if candidate.modifiers == .command, [kVK_ANSI_C, kVK_ANSI_X, kVK_ANSI_V].contains(Int(candidate.keyCode)) {
-            return true
-        }
-        // The settings recorder temporarily releases the other global shortcuts.
-        let main = SimplifiedHotkeyManager.shared
-        let open = main.getHotkey()
-        let capture = TextCaptureHotkeyManager.shared.currentHotkey
-        let paste = PlainTextPasteHotkey.shared.shortcut
-        let other = action == .textComparison ? Self.desktopNote : Self.comparison
-        let used = [
-            main.getEnabled() ? Shortcut(keyCode: open.keyCode, modifiers: open.modifiers) : nil,
-            capture.map { Shortcut(keyCode: $0.keyCode, modifiers: $0.modifiers) },
-            Shortcut(keyCode: paste.keyCode, modifiers: paste.modifiers),
-            other.shortcut
-        ]
-        return used.contains(candidate)
     }
 
     private func register(_ shortcut: Shortcut) -> Bool {

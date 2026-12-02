@@ -61,19 +61,23 @@ struct HistoryItemPreviewContent: View {
                         .gridCellUnsizedAxes(.horizontal)
                 }
             }
-            GridRow(alignment: .firstTextBaseline) {
-                metadataLabel("Copied at")
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        timestamp
-                        Spacer(minLength: 0)
-                        characterCount
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        timestamp
-                        characterCount.frame(maxWidth: .infinity, alignment: .trailing)
+            if let date = item.formattedTimestamp {
+                GridRow(alignment: .firstTextBaseline) {
+                    metadataLabel("Copied at")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            timestamp(date)
+                            Spacer(minLength: 0)
+                            characterCount
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            timestamp(date)
+                            characterCount.frame(maxWidth: .infinity, alignment: .trailing)
+                        }
                     }
                 }
+            } else {
+                characterCount.gridCellColumns(2)
             }
         }
         .font(.system(size: 11))
@@ -87,8 +91,8 @@ struct HistoryItemPreviewContent: View {
             .gridColumnAlignment(.leading)
     }
 
-    private var timestamp: some View {
-        Text(verbatim: item.formattedTimestamp)
+    private func timestamp(_ value: String) -> some View {
+        Text(verbatim: value)
             .monospacedDigit()
             .fixedSize()
     }

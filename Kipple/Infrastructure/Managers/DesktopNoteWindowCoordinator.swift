@@ -37,6 +37,14 @@ struct DesktopNotePlacement: Codable {
     let color: DesktopNoteColor
     let usesManualSize: Bool
 
+    static func fittedFrame(size: CGSize, anchoredTo frame: CGRect, minimum: CGSize, in area: CGRect) -> CGRect {
+        let width = min(max(size.width, minimum.width), area.width)
+        let height = min(max(size.height, minimum.height), area.height)
+        let x = min(max(frame.minX, area.minX), area.maxX - width)
+        let y = min(max(frame.maxY - height, area.minY), area.maxY - height)
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
     static func load(from defaults: UserDefaults) -> [UUID: Self] {
         guard let data = defaults.data(forKey: defaultsKey) else { return [:] }
         return (try? JSONDecoder().decode([UUID: Self].self, from: data)) ?? [:]
@@ -51,6 +59,7 @@ struct DesktopNotePlacement: Codable {
 @MainActor
 final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDelegate {
     static let shared = DesktopNoteWindowCoordinator(defaults: .standard)
+    private static let displayModesKey = "desktopNoteDisplayModes"
 
     @Published private var notes: [UUID: DesktopNotePanel] = [:]
     private var closingNotes: [UUID: Task<Void, Never>] = [:]
@@ -58,6 +67,7 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
     private let defaults: UserDefaults?
     private let playRepeatedCopySound: () -> Void
     private var placements: [UUID: DesktopNotePlacement]
+    private var displayModes: [UUID: DesktopNoteDisplayMode]
     private var isTerminating = false
     private var historyObservation: AnyCancellable?
     private var repeatedCopyObservation: AnyCancellable?
@@ -77,6 +87,9 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
         self.defaults = defaults
         self.playRepeatedCopySound = playRepeatedCopySound
         placements = defaults.map { DesktopNotePlacement.load(from: $0) } ?? [:]
+        displayModes = defaults?.data(forKey: Self.displayModesKey).flatMap {
+            try? JSONDecoder().decode([UUID: DesktopNoteDisplayMode].self, from: $0)
+        } ?? [:]
         super.init()
         historyObservation = adapter.$history.sink { [weak self] history in
             self?.updateOpenNotes(from: history)
@@ -143,12 +156,17 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
     }
 
     private func openProtectedNote(_ item: ClipItem, on screen: NSScreen?) async -> Bool {
-        guard !isTerminating, let destination = DesktopNoteDisplay.destination(
+        if showProtectedNote(item, on: screen) { return true }
+        await adapter.removeDesktopNoteProtection(item.id)
+        return false
+    }
+
+    func showProtectedNote(_ item: ClipItem, on screen: NSScreen? = nil) -> Bool {
+        guard !isTerminating, closingNotes[item.id] == nil else { return false }
+        if revealPostedNote(item.id) { return true }
+        guard let destination = DesktopNoteDisplay.destination(
             preferredID: AppSettings.shared.desktopNoteDisplayID, originatingScreen: screen, among: NSScreen.screens
-        ) else {
-            await adapter.removeDesktopNoteProtection(item.id)
-            return false
-        }
+        ) else { return false }
         openNote(for: item, on: destination)
         return true
     }
@@ -178,7 +196,7 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
         let note = DesktopNotePanel(
             item: item,
             screenFrame: screen.visibleFrame,
-            displayMode: AppSettings.shared.desktopNoteDefaultDisplayMode,
+            displayMode: displayModes[id],
             onSave: { [adapter] title, text, allowsRemovingRichText in
                 try await adapter.updateDetails(
                     itemID: id, title: title, content: text, categoryChanges: [:],
@@ -192,6 +210,8 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
             copyItem: adapter.recopyFromHistory
         )
         note.delegate = self
+        note.onDisplayModeChange = { [weak self] mode in self?.saveDisplayMode(mode, for: id) }
+        if let mode = note.displayMode { saveDisplayMode(mode, for: id) }
         if let placement {
             note.restorePlacement(placement, in: screen.visibleFrame)
         } else {
@@ -227,6 +247,14 @@ final class DesktopNoteWindowCoordinator: NSObject, ObservableObject, NSWindowDe
 
     private func savePlacements() {
         if let defaults { DesktopNotePlacement.save(placements, to: defaults) }
+    }
+
+    private func saveDisplayMode(_ mode: DesktopNoteDisplayMode, for id: UUID) {
+        guard displayModes[id] != mode else { return }
+        displayModes[id] = mode
+        if let defaults, let data = try? JSONEncoder().encode(displayModes) {
+            defaults.set(data, forKey: Self.displayModesKey)
+        }
     }
 
     private func screen(for frame: CGRect) -> NSScreen? {

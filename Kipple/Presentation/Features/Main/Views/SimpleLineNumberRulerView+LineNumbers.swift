@@ -154,7 +154,7 @@ extension SimpleLineNumberRulerView {
         }
 
         var attributes = context.textAttributes
-        attributes[.foregroundColor] = NSColor.labelColor.withAlphaComponent(0.68)
+        attributes[.foregroundColor] = NSColor.labelColor
         return attributes
     }
 

@@ -14,6 +14,6 @@ struct ManageCategoriesButton: View {
                 }
             }
         )
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.bordered)
     }
 }

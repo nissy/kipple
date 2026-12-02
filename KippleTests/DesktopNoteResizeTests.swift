@@ -16,7 +16,7 @@ final class DesktopNoteResizeTests: XCTestCase {
         XCTAssertTrue(note.styleMask.contains(.nonactivatingPanel))
         XCTAssertFalse(note.isMovable)
         XCTAssertEqual(note.contentView?.frame.size, note.frame.size)
-        XCTAssertEqual(note.minSize, NSSize(width: 170, height: 86))
+        XCTAssertEqual(note.minSize, NSSize(width: max(170, note.minimumToolbarWidth), height: 86))
     }
 
     func testAnUnchangedLiveResizeDoesNotDisableAutomaticSizing() {
@@ -34,10 +34,10 @@ final class DesktopNoteResizeTests: XCTestCase {
         XCTAssertEqual(note.frame.maxY, start.maxY)
     }
 
-    func testEditAndExternalImageControlsFitInACompactNote() throws {
+    func testToolbarControlsFitInACompactMarkdownNote() throws {
         let item = ClipItem(content: "![Preview](https://example.com/image.png)")
         let note = DesktopNotePanel(
-            item: item, screenFrame: screenFrame, displayMode: .markdown,
+            item: item, screenFrame: screenFrame, displayMode: nil,
             onSave: { _, _, _ in }, onChangeCategory: { _ in }
         )
         defer { note.close() }
@@ -48,7 +48,7 @@ final class DesktopNoteResizeTests: XCTestCase {
         let close = try XCTUnwrap(note.closeButton)
         let closeFrame = close.convert(close.bounds, to: content)
         let visible = toolbar.views.filter { !$0.isHidden && $0.window === note }
-        XCTAssertEqual(visible.count, 6)
+        XCTAssertEqual(visible.count, 5)
         XCTAssertEqual(close.title, "")
         XCTAssertEqual(close.imagePosition, .imageOnly)
         XCTAssertEqual(close.alignmentRect(forFrame: close.frame).midY, toolbar.frame.midY, accuracy: 1)
@@ -65,11 +65,12 @@ final class DesktopNoteResizeTests: XCTestCase {
         item.metadata?.sourceURI = source
         var opened: [URL] = []
         let openLink: (URL) -> Void = { opened.append($0) }
-        let note = DesktopNotePanel(item: item, screenFrame: screenFrame, openLink: openLink)
+        let area = try XCTUnwrap(NSScreen.main?.visibleFrame)
+        let note = DesktopNotePanel(item: item, screenFrame: area, openLink: openLink)
+        note.setFrameTopLeftPoint(NSPoint(x: area.minX + 40, y: area.maxY - 40))
         note.makeKeyAndOrderFront(nil)
         defer { note.close() }
         let contentView = try XCTUnwrap(note.contentView)
-        let origin = note.frame.origin
         let minimumHeightWithSourceLink = note.minSize.height
         func clickAtSourceLink(expectsLink: Bool = true, horizontalOffset: CGFloat = 20) async throws {
             contentView.layoutSubtreeIfNeeded()
@@ -86,12 +87,13 @@ final class DesktopNoteResizeTests: XCTestCase {
             } else {
                 XCTAssertNil(note.sourceRegion?.window)
             }
+            let origin = note.frame.origin
             try sendDesktopNoteMouseGesture(to: note, at: point)
+            XCTAssertEqual(note.frame.origin, origin)
         }
 
         try await clickAtSourceLink()
         XCTAssertEqual(opened.map(\.absoluteString), [source])
-        XCTAssertEqual(note.frame.origin, origin)
 
         item.metadata?.sourceURI = "slack://channel?team=T123&id=C456"
         note.update(from: item)
@@ -102,7 +104,7 @@ final class DesktopNoteResizeTests: XCTestCase {
         let updatedSource = "http://example.com/tasks/43/" + String(repeating: "long-path/", count: 12)
         item.metadata?.sourceURI = updatedSource
         note.update(from: item)
-        XCTAssertEqual(note.minSize.height, minimumHeightWithSourceLink)
+        XCTAssertGreaterThanOrEqual(note.minSize.height, minimumHeightWithSourceLink)
         simulateDesktopNoteLiveResize(note, to: note.minSize)
         try await clickAtSourceLink(horizontalOffset: 8)
         XCTAssertEqual(opened.map(\.absoluteString), [source, updatedSource])

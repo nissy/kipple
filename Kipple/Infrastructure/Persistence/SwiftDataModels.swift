@@ -67,8 +67,10 @@ final class ClipItemModel {
         toClipItem(metadata: decodedMetadata)
     }
 
-    var hasCustomCategory: Bool {
-        CategoryOverrides.resolve(decodedMetadata?.categoryOverrides, legacyID: userCategoryId).hasCustomCategory
+    var canExpireByCopyDate: Bool {
+        let metadata = decodedMetadata
+        let overrides = CategoryOverrides.resolve(metadata?.categoryOverrides, legacyID: userCategoryId)
+        return metadata?.removedFields?.contains(.copiedAt) != true && !overrides.hasCustomCategory
     }
 
     func toCustomCategorizedClipItem() -> ClipItem? {

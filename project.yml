@@ -24,8 +24,8 @@ configs:
 settings:
   base:
     DEVELOPMENT_TEAM: R7LKF73J2W
-    MARKETING_VERSION: 2.2.10
-    CURRENT_PROJECT_VERSION: 3
+    MARKETING_VERSION: 2.3.1
+    CURRENT_PROJECT_VERSION: 5
     PRODUCT_NAME: Kipple
     APP_PRODUCT_NAME: Kipple
     APP_PRODUCT_BUNDLE_IDENTIFIER: com.nissy.Kipple
@@ -46,9 +46,9 @@ packages:
   MCP:
     url: https://github.com/modelcontextprotocol/swift-sdk.git
     exactVersion: 0.12.1
-  Textual:
-    url: https://github.com/gonzalezreal/textual.git
-    exactVersion: 0.5.0
+  CMark:
+    url: https://github.com/swiftlang/swift-cmark.git
+    exactVersion: 0.9.0
   SwiftDiff:
     url: https://github.com/niklhut/SwiftDiff.git
     exactVersion: 1.1.1
@@ -78,7 +78,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleName: Kipple
         INFOPLIST_KEY_CFBundleDisplayName: Kipple
-        INFOPLIST_KEY_NSHumanReadableCopyright: Copyright © 2025 Kipple. All rights reserved.
+        INFOPLIST_FILE: $(DERIVED_FILE_DIR)/KippleBuildInfo.plist
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_LSUIElement: YES
         PRODUCT_NAME: $(APP_PRODUCT_NAME)
@@ -108,11 +108,30 @@ targets:
           destination: wrapper
           subpath: Contents/Helpers
       - sdk: libsqlite3.tbd
-      - package: Textual
+      - package: CMark
+        products:
+          - cmark-gfm
+          - cmark-gfm-extensions
       - package: SwiftDiff
       - package: Yams
-    preBuildScripts: []
-    postBuildScripts: []
+    preBuildScripts:
+      - name: Stamp app build date
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(KIPPLE_SOURCE_ROOT)/Config/KippleUpdates.plist
+        outputFiles:
+          - $(DERIVED_FILE_DIR)/KippleBuildInfo.plist
+        script: |
+          set -eu
+          plist="$SCRIPT_OUTPUT_FILE_0"
+          if [ "${KIPPLE_INCLUDE_UPDATER_INFO:-NO}" = YES ]; then
+            /bin/cp "$SCRIPT_INPUT_FILE_0" "$plist"
+          else
+            /usr/bin/plutil -create xml1 "$plist"
+          fi
+          built_at=$(/bin/date '+%Y-%m-%d %H:%M:%S %Z')
+          /usr/bin/plutil -insert KippleBuildDate -string "$built_at" "$plist"
+          /usr/bin/plutil -insert NSHumanReadableCopyright -string "© ${built_at%%-*} Kipple" "$plist"
 
   KippleMCP:
     type: tool

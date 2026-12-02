@@ -4,6 +4,42 @@ import XCTest
 
 @MainActor
 final class DesktopNoteWindowCoordinatorTests: XCTestCase {
+    func testReopenedNotesRememberTheInitialAndManuallySelectedFormats() async throws {
+        let screen = try XCTUnwrap(NSScreen.main)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let service = ModernClipboardService(testRepository: try SwiftDataRepository.make(inMemory: true))
+        let adapter = ModernClipboardServiceAdapter(modernService: service, refreshPeriodically: false)
+        let original = DesktopNoteWindowCoordinator(adapter: adapter, defaults: defaults)
+
+        let cases: [(String, DesktopNoteDisplayMode?)] = [("Initial plain text", nil), ("# Initial Markdown", .plainText)]
+        var titles: [String] = []
+        for (source, override) in cases {
+            let title = UUID().uuidString
+            titles.append(title)
+            try await adapter.createHistoryItem(title: title, content: source, categoryChanges: [:])
+            let item = try XCTUnwrap(adapter.history.first { $0.title == title })
+            await original.toggle(item.id, on: screen)
+            let note = try XCTUnwrap(NSApp.windows.first { $0.title == title && $0.isVisible } as? DesktopNotePanel)
+            XCTAssertEqual(note.displayMode, override == nil ? .plainText : .markdown)
+            if let override { try selectDesktopNoteDisplayMode(override, in: note) }
+            await original.toggle(item.id, on: screen)
+            try await adapter.updateDetails(itemID: item.id, title: nil, content: "# Changed \(title)", categoryChanges: [:])
+        }
+
+        let reopened = DesktopNoteWindowCoordinator(adapter: adapter, defaults: defaults)
+        for title in titles {
+            let item = try XCTUnwrap(adapter.history.first { $0.title == title })
+            XCTAssertEqual(item.content, "# Changed \(title)")
+            await reopened.toggle(item.id, on: screen)
+            let note = try XCTUnwrap(NSApp.windows.first { $0.title == title && $0.isVisible } as? DesktopNotePanel)
+            defer { note.close() }
+            XCTAssertEqual(note.displayMode, .plainText)
+            XCTAssertEqual(note.displayModeButton?.title, "Plain text")
+        }
+    }
+
     func testCopyButtonRecopiesTheHistoryItemWithItsFormatting() async throws {
         let screen = try XCTUnwrap(NSScreen.main)
         let pasteboard = NSPasteboard.withUniqueName()
@@ -27,6 +63,7 @@ final class DesktopNoteWindowCoordinatorTests: XCTestCase {
         await coordinator.toggle(item.id, on: screen)
         let note = try XCTUnwrap(NSApp.windows.first { $0.title == title } as? DesktopNotePanel)
         defer { note.close() }
+        _ = try await waitForDesktopNoteWebView(in: note, format: DesktopNoteDisplayMode.fitHTML.label)
         let toolbar = try XCTUnwrap(note.contentView?.subviews.compactMap { $0 as? NSStackView }.first)
         let copyButton = try XCTUnwrap(toolbar.views.first as? NSButton)
         XCTAssertEqual(copyButton.toolTip, AppSettings.shared.localizedString("Copy"))

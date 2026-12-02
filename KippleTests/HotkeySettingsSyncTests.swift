@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Kipple
 
@@ -63,8 +64,9 @@ final class HotkeySettingsSyncTests: XCTestCase {
 
         // When: Change settings via UserDefaults (as UI would)
         UserDefaults.standard.set(8, forKey: "hotkeyKeyCode") // C key
+        let newModifiers: NSEvent.ModifierFlags = [.command, .shift]
         UserDefaults.standard.set(
-            NSEvent.ModifierFlags.command.rawValue,
+            newModifiers.rawValue,
             forKey: "hotkeyModifierFlags"
         )
 
@@ -84,7 +86,73 @@ final class HotkeySettingsSyncTests: XCTestCase {
         // Then: Manager should reflect new settings
         let (keyCode, modifiers) = manager.getHotkey()
         XCTAssertEqual(keyCode, 8)
-        XCTAssertEqual(modifiers, .command)
+        XCTAssertEqual(modifiers, newModifiers)
+
+        // A saved Command+C from an older version must never take over Copy on refresh.
+        UserDefaults.standard.set(NSEvent.ModifierFlags.command.rawValue, forKey: "hotkeyModifierFlags")
+        NotificationCenter.default.post(name: NSNotification.Name("HotkeySettingsChanged"), object: nil)
+        XCTAssertFalse(manager.getEnabled())
+        XCTAssertFalse(manager.debugIsHotKeyRegistered)
+    }
+
+    func testInvalidStoredEditorShortcutsAndCrossFeatureConflicts() throws {
+        let settings = AppSettings.shared
+        let oldCode = settings.editorClearHotkeyKeyCode
+        let oldFlags = settings.editorClearHotkeyModifierFlags
+        defer {
+            settings.editorClearHotkeyKeyCode = oldCode
+            settings.editorClearHotkeyModifierFlags = oldFlags
+        }
+        let flags = Int(NSEvent.ModifierFlags.command.rawValue)
+        for (code, modifiers) in [(38, 0), (38, -1), (-1, flags), (65536, flags)] {
+            settings.editorClearHotkeyKeyCode = code
+            settings.editorClearHotkeyModifierFlags = modifiers
+            XCTAssertEqual(settings.editorShortcut(.clear), .disabled)
+        }
+        settings.editorClearHotkeyKeyCode = settings.editorCopyHotkeyKeyCode
+        settings.editorClearHotkeyModifierFlags = settings.editorCopyHotkeyModifierFlags
+        XCTAssertEqual(settings.editorShortcut(.clear), .disabled)
+        let history = GlobalShortcutAction.history.stored(in: .standard)
+        XCTAssertFalse(settings.setEditorShortcut(history, for: .clear))
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let save = AppSettings.EditorHotkey.save.stored(in: defaults)
+        XCTAssertNotEqual(save, .disabled)
+        XCTAssertTrue(GlobalShortcutAction.history.conflicts(with: save, in: defaults))
+    }
+
+    func testLegacyActionClickModifiersReadSafelyBeforeOpeningSettings() {
+        let defaults = UserDefaults.standard
+        let key = "actionClickModifiers"
+        let previous = defaults.object(forKey: key)
+        defer { defaults.set(previous, forKey: key) }
+        defaults.set(-1, forKey: key)
+        XCTAssertEqual(AppSettings.shared.actionClickModifiers, .option)
+        let legacy: NSEvent.ModifierFlags = [.command, .option, .shift]
+        defaults.set(Int(legacy.rawValue), forKey: key)
+        XCTAssertEqual(AppSettings.shared.actionClickModifiers, [.command, .option])
+        AppSettings.shared.actionClickModifiers = []
+        XCTAssertEqual(defaults.integer(forKey: key), 0)
+    }
+
+    func testPositionChangePreservesEditorVisibility() {
+        let settings = AppSettings.shared
+        let position = settings.editorPosition
+        let preference = settings.editorPositionLastEnabled
+        defer {
+            settings.editorPosition = "disabled"
+            settings.preferredEditorPosition = preference
+            settings.editorPosition = position
+        }
+        settings.editorPosition = "disabled"
+        settings.preferredEditorPosition = "top"
+        XCTAssertEqual(settings.editorPosition, "disabled")
+        XCTAssertEqual(settings.preferredEditorPosition, "top")
+        settings.editorPosition = settings.editorPositionLastEnabled
+        XCTAssertEqual(settings.editorPosition, "top")
+        settings.preferredEditorPosition = "bottom"
+        XCTAssertEqual(settings.editorPosition, "bottom")
     }
 
     func testSettingsUICompatibility() {
@@ -168,5 +236,37 @@ final class HotkeySettingsSyncTests: XCTestCase {
         XCTAssertEqual(keyCode, 35)
         XCTAssertEqual(modifiers, .option)
         XCTAssertTrue(manager.getEnabled())
+    }
+}
+
+extension SettingsScreenTests {
+    func testSwitchingShortcutFieldsKeepsGlobalKeysSuspendedUntilEditingEnds() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let manager = SimplifiedHotkeyManager.makeForTesting(defaults: defaults)
+        defer { manager.setEnabled(false) }
+        let fields = VStack {
+            HotkeyRecorderField(keyCode: .constant(1), modifierFlags: .constant(.command)) { _, _ in }
+            HotkeyRecorderField(keyCode: .constant(37), modifierFlags: .constant(.command)) { _, _ in }
+        }
+        let window = NSWindow(contentViewController: NSHostingController(
+            rootView: fields.environment(\.locale, Locale(identifier: "en"))
+        ))
+        window.isReleasedWhenClosed = false
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        activateAccessibilityTree()
+        XCTAssertTrue(manager.debugIsHotKeyRegistered)
+        for label in ["⌘S", "⌘L"] {
+            let button = try find(label, in: window, role: .button)
+            XCTAssertEqual(button.accessibilityPerformPress?(), true)
+            _ = try find("Press shortcut…", in: window)
+            XCTAssertTrue(window.firstResponder is KeyCaptureView)
+            XCTAssertFalse(manager.debugIsHotKeyRegistered)
+        }
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        _ = try find("⌘L", in: window, role: .button)
+        XCTAssertTrue(manager.debugIsHotKeyRegistered)
     }
 }

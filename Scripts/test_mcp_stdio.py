@@ -44,11 +44,15 @@ def verify_session(helper, capabilities):
         item_schema = tools[0]["inputSchema"]["properties"]["items"]["items"]
         assert item_schema["required"] == ["content"]
         assert item_schema["properties"]["content"]["maxLength"] == 80000
-        assert set(item_schema["properties"]) == {"content", "title"}
+        assert set(item_schema["properties"]) == {"content", "title", "desktopNote"}
+        assert item_schema["properties"]["desktopNote"]["type"] == "boolean"
+        assert item_schema["properties"]["desktopNote"]["default"] is False
         invalid_requests = [
             ({"items": []}, "INVALID_INPUT"),
             ({"items": [{"content": "Test", "sensitive": False}]}, "INVALID_INPUT"),
             ({"items": [{"content": "Test", "expiresAt": None}]}, "INVALID_INPUT"),
+            ({"items": [{"content": "Test", "desktopNote": "true"}]}, "INVALID_INPUT"),
+            ({"items": [{"content": "Test", "desktopNote": None}]}, "INVALID_INPUT"),
             ({"items": [{"filePath": "/unavailable.txt"}]}, "INVALID_INPUT"),
             ({"items": [{"content": "Test"}], "token": "obsolete"}, "INVALID_INPUT"),
             ({"items": [{"content": "あ" * 80001}]}, "PAYLOAD_TOO_LARGE"),
@@ -84,8 +88,8 @@ def main():
         },
     ]:
         verify_session(helper, capabilities)
-    print("MCP stdio: basic/Codex/nested-capability handshakes, tokenless schema, "
-          "removed fields and 80,000-character limits passed.")
+    print("MCP stdio: basic/Codex/nested-capability handshakes, desktopNote schema, "
+          "rejected fields and 80,000-character limits passed.")
 
 
 if __name__ == "__main__":

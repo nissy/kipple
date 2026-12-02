@@ -431,7 +431,7 @@ actor ModernClipboardService: ModernClipboardServiceProtocol {
         // Preserve the history identity and details when copying the same text.
         if let existing = history.first(where: { $0.content == content }) {
             item.id = existing.id
-            item.metadata = (item.metadata ?? ClipMetadata()).inheritingDetails(from: existing.metadata)
+            item.inheritDetails(from: existing)
         }
         guard generation == copyGeneration, !Task.isCancelled, await shouldCopy() else {
             _ = await recordClipboardWrite(-1)
@@ -559,7 +559,7 @@ actor ModernClipboardService: ModernClipboardServiceProtocol {
                 newItem = existingItem
             } else {
                 newItem.userCategoryId = existingItem.userCategoryId
-                newItem.metadata = (newItem.metadata ?? ClipMetadata()).inheritingDetails(from: existingItem.metadata)
+                newItem.inheritDetails(from: existingItem)
             }
         } else if !ClipboardTextLimit.allows(item.content) {
             // Previously saved text can still be copied even if it has since left history.
@@ -696,7 +696,8 @@ actor ModernClipboardService: ModernClipboardServiceProtocol {
                 return
             }
             var updated = item
-            updated.metadata = (item.metadata ?? ClipMetadata()).inheritingDetails(from: history[index].metadata)
+            if history[index].copiedAt == nil { updated.timestamp = history[index].timestamp }
+            updated.inheritDetails(from: history[index])
             history[index] = withDefinedCategories(updated)
             rebuildContentLookup()
 
@@ -917,7 +918,7 @@ actor ModernClipboardService: ModernClipboardServiceProtocol {
         if let existingIndex = indexOfExistingContent(item.content) {
             let existingItem = history[existingIndex]
             newItem.id = existingItem.id
-            newItem.metadata = (newItem.metadata ?? ClipMetadata()).inheritingDetails(from: existingItem.metadata)
+            newItem.inheritDetails(from: existingItem)
             // Preserve the user-assigned category from existing item
             newItem.userCategoryId = existingItem.userCategoryId
             // Remove the existing item
@@ -1279,14 +1280,17 @@ extension ModernClipboardService {
         return try await repository.receipt(for: key)
     }
 
-    func createHistoryItem(title: String?, content: String, categoryChanges: [UUID: Bool]) async throws {
+    func createHistoryItem(
+        title: String?, content: String, categoryChanges: [UUID: Bool], removing fields: Set<ClipDetailField> = []
+    ) async throws {
         await mutationGate.acquire()
         defer { mutationGate.release() }
         guard !content.isEmpty else { throw ClipItemEditError.emptyContent }
         guard ClipboardTextLimit.allows(content) else { throw ClipItemEditError.contentTooLong }
         guard indexOfExistingContent(content) == nil else { throw ClipItemEditError.duplicateContent }
         let draft = makeEditorItem(content: content, windowTitle: nil)
-        let item = try await itemApplyingDetails(draft, title: title, categoryChanges: categoryChanges)
+        var item = try await itemApplyingDetails(draft, title: title, categoryChanges: categoryChanges)
+        item.removeDetails(fields)
         let candidate = historyWithinLimit([item] + history)
         guard candidate.first?.id == item.id else { throw MCPFailure.capacity }
         try await saveHistory(candidate)
@@ -1302,6 +1306,7 @@ extension ModernClipboardService {
         title: String? = nil,
         content: String? = nil,
         categoryChanges: [UUID: Bool] = [:],
+        removing fields: Set<ClipDetailField> = [],
         allowsRemovingRichText: Bool = true
     ) async throws {
         await mutationGate.acquire()
@@ -1321,6 +1326,10 @@ extension ModernClipboardService {
             item = item.replacingContent(with: content)
         }
         item = try await itemApplyingDetails(item, title: title, categoryChanges: categoryChanges)
+        if fields.contains(.copiedAt), original.copiedAt != nil {
+            item.timestamp = orderingDateForUndatedItem(at: index)
+        }
+        item.removeDetails(fields)
         guard item != original else { return }
         var candidate = history
         candidate[index] = item
@@ -1329,6 +1338,28 @@ extension ModernClipboardService {
         if item.content != original.content { rebuildContentLookup() }
         markHistoryChanged()
         notifyHistoryObservers()
+    }
+
+    // Older stores use the same column for copy time and sort order. When the user erases
+    // the copy time, keep the row between its neighbors without retaining its original time.
+    private func orderingDateForUndatedItem(at index: Int) -> Date {
+        let newer = index > 0 ? history[index - 1].timestamp : nil
+        let older = index + 1 < history.count ? history[index + 1].timestamp : nil
+        switch (newer, older) {
+        case let (upper?, lower?):
+            let gap = upper.timeIntervalSince(lower)
+            let middle = lower.addingTimeInterval(gap / 2)
+            let position = middle == history[index].timestamp ? lower.addingTimeInterval(gap / 3) : middle
+            // Tied legacy timestamps use the item ID to break ties.
+            return lower < position && position < upper ? position : history[index].timestamp
+        case let (upper?, nil):
+            let nearby = upper.addingTimeInterval(-1)
+            return nearby == history[index].timestamp ? upper.addingTimeInterval(-0.5) : nearby
+        case let (nil, lower?):
+            return max(Date(), lower.addingTimeInterval(0.001))
+        case (nil, nil):
+            return Date()
+        }
     }
 
     private func itemApplyingDetails(_ original: ClipItem, title: String?, categoryChanges: [UUID: Bool]) async throws -> ClipItem {
@@ -1414,7 +1445,9 @@ extension ModernClipboardService {
     func registerMCP(
         _ items: [ClipItem],
         record: MCPStoredReceipt,
-        isEnabled: @escaping @MainActor @Sendable () -> Bool = { true }
+        desktopNoteIndexes: Set<Int> = [],
+        isEnabled: @escaping @MainActor @Sendable () -> Bool = { true },
+        showDesktopNote: @escaping @MainActor @Sendable (ClipItem) -> Bool = { _ in false }
     ) async throws -> MCPReceipt {
         await mutationGate.acquire()
         defer { mutationGate.release() }
@@ -1431,7 +1464,9 @@ extension ModernClipboardService {
         let registered = mutation.registered
         let candidate = mutation.candidate
         var receipt = record
-        receipt.result.items = registered.enumerated().map { .init(id: $0.element.id, inputIndex: $0.offset) }
+        receipt.result.items = registered.enumerated().map { index, item in
+            .init(id: item.id, inputIndex: index, desktopNote: desktopNoteIndexes.contains(index) ? .unknown : nil)
+        }
         receipt.result.clipboardItemId = registered.first?.id
         receipt.result.status = "clipboard_unknown"
         receipt.result.clipboardWrite = "unknown"
@@ -1440,19 +1475,19 @@ extension ModernClipboardService {
         history = candidate
         rebuildContentLookup()
         markHistoryChanged()
-        copyGeneration &+= 1
-        await MainActor.run {
-            NotificationCenter.default.post(name: .mcpWillCopy, object: nil)
-        }
-        if let first = registered.first {
-            let count = await writeClipboardItem(first, shouldWrite: isEnabled)
-            receipt.result.clipboardWrite = count >= 0 ? "written" : "failed"
-            receipt.result.status = count >= 0 ? "completed" : "clipboard_failed"
-            await state.setInternalCopy(true)
-            _ = await recordClipboardWrite(count)
-        } else {
-            receipt.result.status = "clipboard_failed"
-            receipt.result.clipboardWrite = "failed"
+        let copied = await copyMCPRegisteredItem(registered.first, isEnabled: isEnabled)
+        receipt.result.clipboardWrite = copied ? "written" : "failed"
+        receipt.result.status = copied ? "completed" : "clipboard_failed"
+        if !desktopNoteIndexes.isEmpty {
+            let statuses = await showRegisteredDesktopNotes(
+                registered, indexes: desktopNoteIndexes, show: showDesktopNote, isEnabled: isEnabled
+            )
+            for index in receipt.result.items.indices where desktopNoteIndexes.contains(index) {
+                receipt.result.items[index].desktopNote = statuses[registered[index].id]
+            }
+            if receipt.result.status == "completed", statuses.values.contains(.failed) {
+                receipt.result.status = "desktop_note_failed"
+            }
         }
         notifyHistoryObservers()
         do { try await repository.updateReceipt(receipt) } catch {
@@ -1460,6 +1495,33 @@ extension ModernClipboardService {
             receipt.result.clipboardWrite = "unknown"
         }
         return receipt.result
+    }
+
+    private func copyMCPRegisteredItem(_ item: ClipItem?, isEnabled: @MainActor @Sendable () -> Bool) async -> Bool {
+        copyGeneration &+= 1
+        await MainActor.run { NotificationCenter.default.post(name: .mcpWillCopy, object: nil) }
+        guard let item else { return false }
+        let count = await writeClipboardItem(item, shouldWrite: isEnabled)
+        await state.setInternalCopy(true)
+        _ = await recordClipboardWrite(count)
+        return count >= 0
+    }
+
+    private func showRegisteredDesktopNotes(
+        _ items: [ClipItem],
+        indexes: Set<Int>,
+        show: @MainActor @Sendable (ClipItem) -> Bool,
+        isEnabled: @MainActor @Sendable () -> Bool
+    ) async -> [UUID: MCPReceipt.DesktopNoteStatus] {
+        var statuses: [UUID: MCPReceipt.DesktopNoteStatus] = [:]
+        for (index, item) in items.enumerated() where indexes.contains(index) && statuses[item.id] == nil {
+            // Reserve the history item while the UI opens it, under the same mutation gate as registration.
+            let newlyProtected = desktopNoteItemIDs.insert(item.id).inserted
+            let posted = await MainActor.run { !Task.isCancelled && isEnabled() && show(item) }
+            if !posted, newlyProtected { desktopNoteItemIDs.remove(item.id) }
+            statuses[item.id] = posted ? .posted : .failed
+        }
+        return statuses
     }
 }
 

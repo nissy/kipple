@@ -21,6 +21,7 @@ struct MainViewEditorSection: View {
     @ObservedObject private var fontManager = FontManager.shared
     @State private var hoveredClearButton = false
     private let clearButtonInset: CGFloat = 20
+    private static let previewTextColor = NSColor(Color(nsColor: .labelColor).opacity(0.85))
     private var isTextEditable: Bool {
         isEditing && !isLocked
     }
@@ -39,7 +40,8 @@ struct MainViewEditorSection: View {
                     font: fontManager.editorFont,
                     isEditable: isTextEditable,
                     onDoubleClick: isLocked ? {} : onBeginEditing,
-                    onEscape: onCommitEditing
+                    onEscape: onCommitEditing,
+                    textColor: isTextEditable ? .textColor : Self.previewTextColor
                 ) { offset in
                     scrollOffset = offset
                 }
@@ -71,7 +73,8 @@ struct MainViewEditorSection: View {
         HStack {
             Text(statusText)
                 .font(.caption.weight(.semibold))
-                .foregroundColor(statusColor)
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .accessibilityAddTraits(.isHeader)
 
             Spacer()
         }
@@ -86,18 +89,6 @@ struct MainViewEditorSection: View {
         }
 
         return isEditing ? "editor.status.editing" : "editor.status.livePreview"
-    }
-
-    private var statusColor: Color {
-        if isEditing {
-            return Color(NSColor.systemRed)
-        }
-
-        if isTextEditable {
-            return .accentColor
-        }
-
-        return .secondary
     }
 
     private var editorFieldFillColor: Color {
@@ -120,7 +111,7 @@ struct MainViewEditorSection: View {
         Button(action: onClear) {
             Image(systemName: "xmark.circle.fill")
                 .font(MainViewMetrics.BottomBar.clearIconFont)
-                .foregroundColor(.secondary.opacity(0.6))
+                .foregroundStyle(.secondary)
                 .scaleEffect(hoveredClearButton ? 1.1 : 1.0)
         }
         .buttonStyle(PlainButtonStyle())

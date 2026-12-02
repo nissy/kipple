@@ -6,24 +6,17 @@ struct DesktopNoteLongText: NSViewRepresentable {
 
     let text: String
     let font: NSFont
-    let onHeightChange: (CGFloat) -> Void
+    var attributedText: NSAttributedString?
+    let measurementID: UUID
+    let onLayout: (DesktopNotePreviewLayout) -> Void
+    @Environment(\.openURL) private var openURL
 
-    static func content(for text: String, displayMode: AppSettings.DesktopNoteDisplayMode) -> String? {
-        guard text.utf16.count > sizingCharacterLimit else { return nil }
-        if displayMode == .plainText { return text }
-
-        // Keep structured Markdown in Textual. A literal paragraph needs no rich rendering.
-        guard let markdown = try? AttributedString(markdown: text), markdown.runs.count == 1,
-              let run = markdown.runs.first, run.link == nil, run.imageURL == nil,
-              run.inlinePresentationIntent == nil, let components = run.presentationIntent?.components,
-              components.count == 1, case .paragraph = components[0].kind,
-              markdown.characters.elementsEqual(text) else { return nil }
-        return text
-    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> ScrollView {
         let scroll = ScrollView()
         scroll.drawsBackground = false
+        scroll.automaticallyAdjustsContentInsets = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
@@ -32,7 +25,7 @@ struct DesktopNoteLongText: NSViewRepresentable {
         let view = NSTextView(usingTextLayoutManager: false)
         view.isEditable = false
         view.isSelectable = true
-        view.isRichText = false
+        view.delegate = context.coordinator
         view.drawsBackground = false
         view.isVerticallyResizable = true
         view.autoresizingMask = [.width]
@@ -50,9 +43,29 @@ struct DesktopNoteLongText: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: ScrollView, context: Context) {
-        scroll.onHeightChange = onHeightChange
-        guard let view = scroll.documentView as? NSTextView,
-              view.font != font || !view.string.utf8.elementsEqual(text.utf8) else { return }
+        let previousMeasurement = scroll.measurementID
+        scroll.measurementID = measurementID
+        scroll.onLayout = onLayout
+        context.coordinator.openLink = { openURL($0) }
+        guard let view = scroll.documentView as? NSTextView else { return }
+        let isRichText = attributedText != nil
+        let modeChanged = view.isRichText != isRichText
+        if modeChanged { view.isRichText = isRichText }
+        if let attributedText {
+            if modeChanged || view.textStorage?.isEqual(to: attributedText) != true {
+                scroll.preferredWidth = Self.preferredWidth(for: attributedText)
+                view.textStorage?.setAttributedString(attributedText)
+            } else if previousMeasurement != measurementID {
+                scroll.reportCurrentLayout()
+            }
+            scroll.measureContent()
+            return
+        }
+        scroll.preferredWidth = nil
+        guard modeChanged || view.font != font || !view.string.utf8.elementsEqual(text.utf8) else {
+            if previousMeasurement != measurementID { scroll.reportCurrentLayout() }
+            return
+        }
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 3
         view.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: [
@@ -60,15 +73,85 @@ struct DesktopNoteLongText: NSViewRepresentable {
         ]))
     }
 
+    private static func preferredWidth(for text: NSAttributedString) -> CGFloat {
+        let inset = HistoryItemPreviewContent.contentPadding * 2
+        let limit = DesktopNoteContent.automaticWidthCeiling - inset - DesktopNoteContent.windowBorderInset
+        let sample = NSRange(location: 0, length: min(text.length, sizingCharacterLimit))
+        let storage = NSTextStorage(attributedString: text.attributedSubstring(from: sample))
+        let manager = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: limit, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        storage.addLayoutManager(manager)
+        manager.addTextContainer(container)
+        manager.ensureLayout(for: container)
+        var width = manager.usedRect(for: container).maxX
+        let fullRange = NSRange(location: 0, length: text.length)
+        text.enumerateAttribute(.attachment, in: fullRange) { value, _, stop in
+            if let cell = (value as? NSTextAttachment)?.attachmentCell {
+                width = max(width, cell.cellSize().width)
+            }
+            stop.pointee = ObjCBool(width >= limit)
+        }
+        return min(width, limit) + inset
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var openLink: ((URL) -> Void)?
+
+        func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+            let url = (link as? URL) ?? (link as? String).flatMap { URL(string: $0) }
+            if let url, let scheme = url.scheme?.lowercased(), ["https", "http", "mailto"].contains(scheme) {
+                openLink?(url)
+            }
+            return true
+        }
+    }
+
     final class ScrollView: NSScrollView {
-        var onHeightChange: (CGFloat) -> Void = { _ in }
-        private var lastHeight: CGFloat = 0
+        var onLayout: (DesktopNotePreviewLayout) -> Void = { _ in }
+        var measurementID: UUID?
+        var preferredWidth: CGFloat? {
+            didSet { measuredWidth = nil }
+        }
+        private var measuredWidth: CGFloat?
+        private var lastLayout: DesktopNotePreviewLayout?
+        private var measurementPending = false
 
         override func reflectScrolledClipView(_ clip: NSClipView) {
             super.reflectScrolledClipView(clip)
-            guard let height = documentView?.frame.height, height > 0, height != lastHeight else { return }
-            lastHeight = height
-            onHeightChange(height + 8)
+            if preferredWidth != nil {
+                measureContent()
+            } else if let height = documentView?.frame.height {
+                reportHeight(height)
+            }
+        }
+
+        func measureContent() {
+            guard !measurementPending, bounds.width > 0, measuredWidth != bounds.width else { return }
+            measurementPending = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                defer { measurementPending = false }
+                guard let view = documentView as? NSTextView, let layout = view.layoutManager,
+                      let container = view.textContainer else { return }
+                layout.ensureLayout(for: container)
+                measuredWidth = bounds.width
+                reportHeight(ceil(layout.usedRect(for: container).height))
+            }
+        }
+
+        func reportCurrentLayout() {
+            guard let lastLayout, lastLayout.width == bounds.width else { return }
+            let report = onLayout
+            DispatchQueue.main.async { report(lastLayout) }
+        }
+
+        private func reportHeight(_ height: CGFloat) {
+            guard height > 0, bounds.width > 0 else { return }
+            let layout = DesktopNotePreviewLayout(width: bounds.width, height: height + 8, preferredWidth: preferredWidth)
+            guard layout != lastLayout else { return }
+            lastLayout = layout
+            onLayout(layout)
         }
     }
 }

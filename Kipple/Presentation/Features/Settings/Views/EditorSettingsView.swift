@@ -10,100 +10,71 @@ import AppKit
 
 struct EditorSettingsView: View {
     @ObservedObject private var appSettings = AppSettings.shared
-    @State private var tempCopyKeyCode: UInt16 = 6  // Z key
-    @State private var tempCopyModifierFlags: NSEvent.ModifierFlags = [.command, .shift]
-    @State private var tempClearKeyCode: UInt16 = 7  // X key
-    @State private var tempClearModifierFlags: NSEvent.ModifierFlags = [.command, .shift]
-    
+    let onOpenEditingFont: () -> Void
+    @State private var tempCopyKeyCode: UInt16 = 0
+    @State private var tempCopyModifierFlags: NSEvent.ModifierFlags = []
+    @State private var tempClearKeyCode: UInt16 = 0
+    @State private var tempClearModifierFlags: NSEvent.ModifierFlags = []
+
+    @State private var shortcutError: LocalizedStringKey?
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
-                // Font Settings
-                SimpleFontSettingsView()
-                // Editor Position
-                SettingsGroup("Editor Position") {
-                    SettingsRow(label: "Position") {
-                        Picker(
-                            "",
-                            selection: Binding<String>(
-                                get: {
-                                    let current = appSettings.editorPosition
-                                    if current == "disabled" {
-                                        return appSettings.editorPositionLastEnabled
-                                    }
-                                    return current
-                                },
-                                set: { newValue in
-                                    appSettings.editorPosition = newValue
-                                }
-                            )
-                        ) {
-                            Text("Top").tag("top")
-                            Text("Bottom").tag("bottom")
-                        }
-                        .pickerStyle(SegmentedPickerStyle())
-                        .frame(width: 150)
-                    }
+        VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
+            SettingsGroup("Shortcuts") {
+                SettingsRow(label: "Save edited text to history") {
+                    HotkeyRecorderField(
+                        keyCode: $tempCopyKeyCode, modifierFlags: $tempCopyModifierFlags,
+                        onMissingModifier: missingModifier
+                    ) { updateShortcut($0, $1, for: .save) }
                 }
-                // Editor Save Hotkey
-                SettingsGroup("Editor Save") {
-                    SettingsRow(label: "Hotkey") {
-                        HotkeyRecorderField(
-                            keyCode: $tempCopyKeyCode,
-                            modifierFlags: $tempCopyModifierFlags
-                        )
-                        .onChange(of: tempCopyKeyCode) { _, _ in updateCopyHotkey() }
-                        .onChange(of: tempCopyModifierFlags) { _, _ in updateCopyHotkey() }
-                    }
+                SettingsRow(label: "Clear the editor text") {
+                    HotkeyRecorderField(
+                        keyCode: $tempClearKeyCode, modifierFlags: $tempClearModifierFlags,
+                        onMissingModifier: missingModifier
+                    ) { updateShortcut($0, $1, for: .clear) }
                 }
-                // Editor Clear Hotkey
-                SettingsGroup("Editor Clear") {
-                    SettingsRow(label: "Hotkey") {
-                        HotkeyRecorderField(
-                            keyCode: $tempClearKeyCode,
-                            modifierFlags: $tempClearModifierFlags
-                        )
-                        .onChange(of: tempClearKeyCode) { _, _ in updateClearHotkey() }
-                        .onChange(of: tempClearModifierFlags) { _, _ in updateClearHotkey() }
-                    }
+                if let shortcutError {
+                    Text(shortcutError).font(.caption).foregroundStyle(.red)
                 }
             }
-            .padding(.horizontal, SettingsLayoutMetrics.scrollHorizontalPadding)
-            .padding(.vertical, SettingsLayoutMetrics.scrollVerticalPadding)
+            .id(SettingsSection.editorShortcuts)
+            Text("settings.editor.keys.help").font(.caption).foregroundStyle(.secondary)
+            SettingsGroup("Display") {
+                positionRow
+            }
+            SettingsLink(title: "Change editing font", action: onOpenEditingFont)
         }
-        .onAppear {
-            tempCopyKeyCode = UInt16(appSettings.editorCopyHotkeyKeyCode)
-            tempCopyModifierFlags = NSEvent.ModifierFlags(rawValue: UInt(appSettings.editorCopyHotkeyModifierFlags))
-            tempClearKeyCode = UInt16(appSettings.editorClearHotkeyKeyCode)
-            tempClearModifierFlags = NSEvent.ModifierFlags(rawValue: UInt(appSettings.editorClearHotkeyModifierFlags))
+        .onAppear(perform: loadShortcuts)
+    }
+
+    private var positionRow: some View {
+        SettingsRow(label: "Editor position relative to history") {
+            Picker(
+                "",
+                selection: $appSettings.preferredEditorPosition
+            ) {
+                Text("Top").tag("top")
+                Text("Bottom").tag("bottom")
+            }
+            .pickerStyle(SegmentedPickerStyle())
+            .frame(width: 150)
         }
     }
-    
-    private func updateCopyHotkey() {
-        appSettings.editorCopyHotkeyKeyCode = Int(tempCopyKeyCode)
-        appSettings.editorCopyHotkeyModifierFlags = Int(tempCopyModifierFlags.rawValue)
-        
-        NotificationCenter.default.post(
-            name: NSNotification.Name("EditorCopyHotkeySettingsChanged"),
-            object: nil,
-            userInfo: [
-                "keyCode": appSettings.editorCopyHotkeyKeyCode,
-                "modifierFlags": appSettings.editorCopyHotkeyModifierFlags
-            ]
-        )
+
+    private func missingModifier() {
+        shortcutError = "Include Command, Control, or Option in the shortcut."
     }
-    
-    private func updateClearHotkey() {
-        appSettings.editorClearHotkeyKeyCode = Int(tempClearKeyCode)
-        appSettings.editorClearHotkeyModifierFlags = Int(tempClearModifierFlags.rawValue)
-        
-        NotificationCenter.default.post(
-            name: NSNotification.Name("EditorClearHotkeySettingsChanged"),
-            object: nil,
-            userInfo: [
-                "keyCode": appSettings.editorClearHotkeyKeyCode,
-                "modifierFlags": appSettings.editorClearHotkeyModifierFlags
-            ]
-        )
+
+    private func loadShortcuts() {
+        let save = appSettings.editorShortcut(.save)
+        let clear = appSettings.editorShortcut(.clear)
+        (tempCopyKeyCode, tempCopyModifierFlags) = (save.keyCode, save.modifiers)
+        (tempClearKeyCode, tempClearModifierFlags) = (clear.keyCode, clear.modifiers)
+    }
+
+    private func updateShortcut(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags, for action: AppSettings.EditorHotkey) {
+        let saved = appSettings.setEditorShortcut(KeyCombination(keyCode: code, modifiers: modifiers), for: action)
+        shortcutError = saved ? nil : "This shortcut is already in use. Your previous shortcut has been kept."
+        loadShortcuts()
     }
 }

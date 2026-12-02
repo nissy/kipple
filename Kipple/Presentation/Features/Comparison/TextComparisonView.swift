@@ -81,15 +81,45 @@ struct TextComparisonView: View {
     }
 }
 
-private struct ComparisonEditor: View {
-    private struct DifferenceHighlight {
-        let background: Color
-        let foreground: Color
+private struct DifferenceHighlight {
+    let background: Color
+    let foreground: Color
 
-        static let standard = Self(background: Color(red: 1, green: 0.68, blue: 0.30), foreground: .black)
-        static let current = Self(background: Color(red: 0.42, green: 0.81, blue: 1), foreground: .black)
+    static let standard = Self(background: Color(red: 1, green: 0.68, blue: 0.30), foreground: .black)
+    static let current = Self(background: Color(red: 0.42, green: 0.81, blue: 1), foreground: .black)
+}
+
+struct ComparisonLineText: View {
+    let line: TextComparison.Line
+    let activeDifference: Int?
+
+    var body: some View {
+        Text(highlighted)
+            .font(.system(size: 13, design: .monospaced))
     }
 
+    private var highlighted: AttributedString {
+        guard !line.changes.isEmpty else { return AttributedString(line.text) }
+        var result = AttributedString()
+        var start = line.text.startIndex
+        for change in line.changes {
+            let range = change.range
+            let isActive = change.difference == activeDifference
+            let style = isActive ? DifferenceHighlight.current : .standard
+            result += AttributedString(String(line.text[start..<range.lowerBound]))
+            var fragment = AttributedString(String(line.text[range]))
+            fragment.backgroundColor = style.background
+            fragment.foregroundColor = style.foreground
+            if isActive { fragment.underlineStyle = Text.LineStyle(pattern: .solid, color: style.foreground) }
+            result += fragment
+            start = range.upperBound
+        }
+        result += AttributedString(String(line.text[start...]))
+        return result
+    }
+}
+
+private struct ComparisonEditor: View {
     let comparison: TextComparison
     let closeAfterCopy: () -> Void
 
@@ -174,9 +204,7 @@ private struct ComparisonEditor: View {
     private var editor: some View {
         GeometryReader { geometry in
             let width = geometry.size.width / 2
-            let differences = comparison.differences
-            let activeDifference = differences.count > 1 && differences.indices.contains(currentChange)
-                ? differences[currentChange].id : nil
+            let activeDifference = comparison.activeDifference(at: currentChange)
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(comparison.rows.indices, id: \.self) { index in
@@ -255,8 +283,7 @@ private struct ComparisonEditor: View {
             .padding(.trailing, 6)
 
             if let line {
-                Text(highlighted(line, activeDifference: activeDifference))
-                    .font(.system(size: 13, design: .monospaced))
+                ComparisonLineText(line: line, activeDifference: activeDifference)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -274,26 +301,6 @@ private struct ComparisonEditor: View {
             .foregroundStyle(style.foreground)
             .frame(width: 16, height: 16)
             .background(style.background, in: .rect(cornerRadius: 3))
-    }
-
-    private func highlighted(_ line: TextComparison.Line, activeDifference: Int?) -> AttributedString {
-        guard !line.changes.isEmpty else { return AttributedString(line.text) }
-        var result = AttributedString()
-        var start = line.text.startIndex
-        for change in line.changes {
-            let range = change.range
-            let isActive = change.difference == activeDifference
-            let style = isActive ? DifferenceHighlight.current : .standard
-            result += AttributedString(String(line.text[start..<range.lowerBound]))
-            var fragment = AttributedString(String(line.text[range]))
-            fragment.backgroundColor = style.background
-            fragment.foregroundColor = style.foreground
-            if isActive { fragment.underlineStyle = Text.LineStyle(pattern: .solid, color: style.foreground) }
-            result += fragment
-            start = range.upperBound
-        }
-        result += AttributedString(String(line.text[start...]))
-        return result
     }
 
     @ViewBuilder

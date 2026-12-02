@@ -98,16 +98,16 @@ extension MenuBarApp {
         ) { [weak self] notification in
             guard
                 let userInfo = notification.userInfo,
-                let keyCode = userInfo["keyCode"] as? Int,
-                let modifierFlags = userInfo["modifierFlags"] as? Int
+                let keyCode = (userInfo["keyCode"] as? Int).flatMap(UInt16.init(exactly:)),
+                let modifierFlags = (userInfo["modifierFlags"] as? Int).flatMap(UInt.init(exactly:))
             else { return }
 
             let enabled = userInfo["enabled"] as? Bool ?? true
             Task { @MainActor [weak self] in
                 self?.handleTextCaptureSettingsChange(
                     enabled: enabled,
-                    keyCode: UInt16(keyCode),
-                    modifierFlagsRawValue: UInt(modifierFlags),
+                    keyCode: keyCode,
+                    modifierFlagsRawValue: modifierFlags,
                     manager: manager
                 )
             }
@@ -123,7 +123,7 @@ extension MenuBarApp {
         let allModifiers = NSEvent.ModifierFlags(rawValue: modifierFlagsRawValue)
         let resolvedModifiers = allModifiers.intersection([.command, .control, .option, .shift])
 
-        if enabled, keyCode != 0, !resolvedModifiers.isEmpty {
+        if enabled, !resolvedModifiers.isEmpty {
             guard manager.applyHotKey(keyCode: keyCode, modifiers: resolvedModifiers) else { return }
             return
         }

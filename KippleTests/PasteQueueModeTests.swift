@@ -7,6 +7,7 @@
 
 import XCTest
 import AppKit
+import Combine
 @testable import Kipple
 
 @MainActor
@@ -14,6 +15,7 @@ final class PasteQueueModeTests: XCTestCase {
     private var viewModel: MainViewModel!
     private var mockService: MockClipboardService!
     private var pasteMonitor: MockPasteCommandMonitor!
+    private let postedNoteIDs = CurrentValueSubject<Set<UUID>, Never>([])
 
     override func setUp() async throws {
         try await super.setUp()
@@ -21,6 +23,7 @@ final class PasteQueueModeTests: XCTestCase {
         pasteMonitor = MockPasteCommandMonitor()
         viewModel = MainViewModel(
             clipboardService: mockService,
+            postedDesktopNoteIDs: postedNoteIDs.eraseToAnyPublisher(),
             pasteMonitor: pasteMonitor
         )
         mockService.history = (0..<5).map { index in
@@ -535,6 +538,28 @@ final class PasteQueueModeTests: XCTestCase {
 }
 
 extension PasteQueueModeTests {
+    func testDesktopNoteFilterKeepsQueuedItemsVisibleInPasteOrder() {
+        let note = mockService.history[0]
+        let queuedNote = mockService.history[1]
+        let queuedText = mockService.history[2]
+        postedNoteIDs.send([note.id, queuedNote.id])
+        viewModel.toggleQueueMode()
+        viewModel.queueSelection(items: [queuedText, queuedNote], anchor: queuedNote)
+
+        viewModel.showOnlyDesktopNotes = true
+        XCTAssertEqual(viewModel.history.map(\.id), [queuedText.id, queuedNote.id, note.id])
+        XCTAssertEqual(viewModel.nextQueuedItem()?.id, queuedText.id)
+
+        postedNoteIDs.send([note.id])
+        XCTAssertEqual(viewModel.history.map(\.id), [queuedText.id, queuedNote.id, note.id])
+
+        viewModel.didSendQueuedPaste(queuedText)
+        XCTAssertEqual(viewModel.history.map(\.id), [queuedNote.id, note.id])
+        XCTAssertEqual(viewModel.nextQueuedItem()?.id, queuedNote.id)
+        viewModel.handleQueueSelection(for: queuedNote, modifiers: [])
+        XCTAssertEqual(viewModel.history.map(\.id), [note.id])
+    }
+
     func testDroppingInNormalModeMakesDraggedItemFirstWithoutCopying() throws {
         let item = mockService.history[3]
         let copies = mockService.recopyFromHistoryCallCount

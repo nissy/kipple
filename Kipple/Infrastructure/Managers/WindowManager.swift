@@ -13,9 +13,19 @@ import Darwin
 private typealias ScreenUpdateFunction = @convention(c) () -> Void
 
 // swiftlint:disable file_length
-private final class MainGlassWindow: NSWindow {
+final class MainGlassWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    var panelFrame: NSRect {
+        let outset = KippleGlassMetrics.mainWindowResizeOutset
+        return frame.insetBy(dx: outset, dy: outset)
+    }
+
+    static func frameSize(forPanelSize size: NSSize) -> NSSize {
+        let outset = KippleGlassMetrics.mainWindowResizeOutset
+        return NSRect(origin: .zero, size: size).insetBy(dx: -outset, dy: -outset).size
+    }
 }
 
 final class ClipItemEditorWindow: NSWindow {
@@ -26,15 +36,15 @@ final class ClipItemEditorWindow: NSWindow {
         var titleKey: String { self == .newItem ? "Add History Item" : "Edit Item" }
     }
 
-    static var preferredEditorHeight: CGFloat {
+    static func editorHeight(lines: Int = 10) -> CGFloat {
         let lineHeight = calculateFixedLineHeight(for: FontManager.shared.editorFont)
         let verticalPadding = FontManager.currentEditorLayoutSettings().verticalPadding
-        return lineHeight * 10 + verticalPadding * 2
+        return lineHeight * CGFloat(lines) + verticalPadding * 2
     }
 
-    static func initialContentSize(for target: Target) -> NSSize {
-        let controlsHeight: CGFloat = target == .newItem ? 420 : 535
-        return NSSize(width: 560, height: controlsHeight + preferredEditorHeight)
+    static func initialContentSize(for _: Target) -> NSSize {
+        let controlsHeight: CGFloat = 206
+        return NSSize(width: 560, height: controlsHeight + editorHeight())
     }
     let target: Target
     var isSaving = false
@@ -55,17 +65,15 @@ final class ClipItemEditorWindow: NSWindow {
     }
 }
 
-private final class RoundedMaskContainerView: NSView {
-    private let cornerRadius: CGFloat
+private final class MainWindowFrameView: NSView {
+    private let resizeHandles = MainWindowResizeHandle.makeHandles()
 
-    init(cornerRadius: CGFloat) {
-        self.cornerRadius = cornerRadius
-        super.init(frame: .zero)
+    override init(frame: NSRect) {
+        super.init(frame: frame)
         wantsLayer = true
-        layer?.backgroundColor = NSColor.clear.cgColor
-        layer?.cornerRadius = cornerRadius
-        layer?.cornerCurve = .continuous
-        layer?.masksToBounds = true
+        // WindowServer passes mouse events through fully transparent pixels.
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.01).cgColor
+        for handle in resizeHandles { addSubview(handle) }
     }
 
     @available(*, unavailable)
@@ -75,7 +83,7 @@ private final class RoundedMaskContainerView: NSView {
 
     override func layout() {
         super.layout()
-        layer?.cornerRadius = cornerRadius
+        for handle in resizeHandles { handle.updateFrame(in: bounds) }
     }
 }
 
@@ -95,7 +103,8 @@ final class KippleGlassContentController<Content: View>: NSViewController {
     }
 
     override func loadView() {
-        let container = RoundedMaskContainerView(cornerRadius: KippleGlassMetrics.windowCornerRadius)
+        let container = MainWindowFrameView(frame: .zero)
+        let outset = KippleGlassMetrics.mainWindowResizeOutset
 
         let glassView = NSGlassEffectView()
         glassView.style = .regular
@@ -113,12 +122,12 @@ final class KippleGlassContentController<Content: View>: NSViewController {
         hostingController.view.layer?.cornerCurve = .continuous
         hostingController.view.layer?.masksToBounds = true
         glassView.contentView = hostingController.view
-        container.addSubview(glassView)
+        container.addSubview(glassView, positioned: .below, relativeTo: nil)
         NSLayoutConstraint.activate([
-            glassView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            glassView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            glassView.topAnchor.constraint(equalTo: container.topAnchor),
-            glassView.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+            glassView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: outset),
+            glassView.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -outset),
+            glassView.topAnchor.constraint(equalTo: container.topAnchor, constant: outset),
+            glassView.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -outset)
         ])
 
         view = container
@@ -158,7 +167,6 @@ final class WindowManager: NSObject, NSWindowDelegate {
 
     private var mainWindow: NSWindow?
     private var settingsWindow: NSWindow?
-    private var aboutWindow: NSWindow?
     private var itemEditorWindows: [ClipItemEditorWindow.Target: ClipItemEditorWindow] = [:]
     private var settingsCoordinator: SettingsToolbarController?
     private var settingsViewModel: SettingsViewModel?
@@ -194,8 +202,6 @@ final class WindowManager: NSObject, NSWindowDelegate {
     // Observers
     private var windowResizeObserver: NSObjectProtocol?
     private var appDidBecomeActiveObserver: NSObjectProtocol?
-    private var settingsObserver: NSObjectProtocol?
-    private var aboutObserver: NSObjectProtocol?
     var onTextCaptureRequested: (() -> Void)?
     // オープン処理中フラグ（フォーカス喪失時の自動クローズを抑止）
     private var isOpening: Bool = false
@@ -432,9 +438,6 @@ final class WindowManager: NSObject, NSWindowDelegate {
             onOpenSettings: { [weak self] in
                 self?.openSettings()
             },
-            onOpenAbout: { [weak self] in
-                self?.showAbout()
-            },
             onQuitApplication: {
                 NSApplication.shared.terminate(nil)
             },
@@ -533,11 +536,10 @@ final class WindowManager: NSObject, NSWindowDelegate {
             min: minimumSize.height,
             max: maximumSize.height
         )
-        window.contentMinSize = minimumSize
-        window.contentMaxSize = maximumSize
-        window.minSize = minimumSize
-        window.maxSize = maximumSize
-        window.setContentSize(NSSize(width: resolvedWidth, height: resolvedHeight))
+        window.minSize = MainGlassWindow.frameSize(forPanelSize: minimumSize)
+        window.maxSize = MainGlassWindow.frameSize(forPanelSize: maximumSize)
+        let panelSize = NSSize(width: resolvedWidth, height: resolvedHeight)
+        window.setContentSize(MainGlassWindow.frameSize(forPanelSize: panelSize))
     }
 
     private func shouldResetOversizedMainWindow(
@@ -564,8 +566,8 @@ final class WindowManager: NSObject, NSWindowDelegate {
     }
 
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
-        let minimumSize = KippleGlassMetrics.mainWindowMinimumSize
-        let maximumSize = KippleGlassMetrics.mainWindowMaximumSize
+        let minimumSize = sender is MainGlassWindow ? sender.minSize : KippleGlassMetrics.mainWindowMinimumSize
+        let maximumSize = sender is MainGlassWindow ? sender.maxSize : KippleGlassMetrics.mainWindowMaximumSize
         var adjustedSize = frameSize
         adjustedSize.width = clamp(adjustedSize.width, min: minimumSize.width, max: maximumSize.width)
         adjustedSize.height = clamp(adjustedSize.height, min: minimumSize.height, max: maximumSize.height)
@@ -633,16 +635,17 @@ final class WindowManager: NSObject, NSWindowDelegate {
 
     private func computeOriginAtCursor(for window: NSWindow) -> NSPoint {
         let mouseLocation = NSEvent.mouseLocation
-        let windowSize = window.frame.size
+        let panel = (window as? MainGlassWindow)?.panelFrame ?? window.frame
         // カーソルが存在するスクリーンを優先（複数ディスプレイ対応）
         let screens = NSScreen.screens
         let targetScreen = screens.first { NSMouseInRect(mouseLocation, $0.frame, false) } ?? NSScreen.main
         let screenFrame = targetScreen?.visibleFrame ?? targetScreen?.frame ?? NSRect.zero
-        return Self.constrainedWindowOrigin(
+        let origin = Self.constrainedWindowOrigin(
             mouseLocation: mouseLocation,
-            windowSize: windowSize,
+            windowSize: panel.size,
             screenFrame: screenFrame
         )
+        return NSPoint(x: origin.x - (panel.minX - window.frame.minX), y: origin.y - (panel.minY - window.frame.minY))
     }
 
     nonisolated static func constrainedWindowOrigin(
@@ -873,9 +876,9 @@ final class WindowManager: NSObject, NSWindowDelegate {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let window = self?.mainWindow else { return }
-                UserDefaults.standard.set(window.frame.height, forKey: "windowHeight")
-                UserDefaults.standard.set(window.frame.width, forKey: "windowWidth")
+                guard let panel = (self?.mainWindow as? MainGlassWindow)?.panelFrame else { return }
+                UserDefaults.standard.set(panel.height, forKey: "windowHeight")
+                UserDefaults.standard.set(panel.width, forKey: "windowWidth")
             }
         }
     }
@@ -935,7 +938,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
     }
     
     @discardableResult
-    func openItemEditor(_ item: ClipItem? = nil) -> NSWindow {
+    func openItemEditor(_ item: ClipItem? = nil, adapter: ModernClipboardServiceAdapter = .shared) -> NSWindow {
         let target = item.map { ClipItemEditorWindow.Target.item($0.id) } ?? .newItem
         if let window = itemEditorWindows[target] {
             window.makeKeyAndOrderFront(nil)
@@ -946,6 +949,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
         let view = ClipDetailsView(
             item: item,
             target: target,
+            adapter: adapter,
             onClose: { [weak window] in window?.close() },
             onSavingChanged: { [weak window] in window?.isSaving = $0 }
         )
@@ -967,6 +971,10 @@ final class WindowManager: NSObject, NSWindowDelegate {
         positionItemEditor(window)
         itemEditorWindows[target] = window
         window.makeKeyAndOrderFront(nil)
+        if let editor = findTextView(in: window.contentView) {
+            window.initialFirstResponder = editor
+            window.makeFirstResponder(editor)
+        }
         return window
     }
 
@@ -986,12 +994,12 @@ final class WindowManager: NSObject, NSWindowDelegate {
             window.center()
         }
         let contentSize = window.contentRect(forFrameRect: window.frame).size
-        window.contentMinSize = NSSize(width: min(440, contentSize.width), height: min(520, contentSize.height))
+        window.contentMinSize = NSSize(width: min(440, contentSize.width), height: min(330, contentSize.height))
     }
 
     // MARK: - Settings Window
     
-    func openSettings(tab: SettingsViewModel.Tab = .general) {
+    func openSettings(tab: SettingsViewModel.Tab = .clipboard) {
         if settingsWindow == nil {
             let viewModel = SettingsViewModel()
             let settingsView = SettingsView(viewModel: viewModel)
@@ -1000,7 +1008,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
             let window = NSWindow(contentViewController: hostingController)
             window.title = localizedSettingsWindowTitle()
             window.styleMask = [.titled, .closable]
-            window.setContentSize(NSSize(width: 460, height: 380))
+            window.setContentSize(SettingsLayoutMetrics.preferredSize)
             window.isReleasedWhenClosed = false
             window.titleVisibility = .visible
             window.titlebarAppearsTransparent = false
@@ -1015,89 +1023,30 @@ final class WindowManager: NSObject, NSWindowDelegate {
             settingsViewModel = viewModel
 
             settingsWindow = window
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(settingsWindowWillClose(_:)), name: NSWindow.willCloseNotification, object: window
+            )
             updateLocalization()
         }
 
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
         settingsViewModel?.selectedTab = tab
-
-        if let observer = settingsObserver {
-            NotificationCenter.default.removeObserver(observer)
-        }
-
-        settingsObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: settingsWindow,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                NSApp.setActivationPolicy(.accessory)
-                if let observer = self?.settingsObserver {
-                    NotificationCenter.default.removeObserver(observer)
-                    self?.settingsObserver = nil
-                }
-                self?.settingsCoordinator = nil
-                self?.settingsViewModel = nil
-                self?.settingsWindow = nil
-            }
-        }
     }
-    
-    // MARK: - About Window
-    
-    func showAbout() {
-        if aboutWindow == nil {
-            let aboutView = AboutView()
-            let hostingController = NSHostingController(rootView: aboutView)
-            
-            aboutWindow = NSWindow(contentViewController: hostingController)
-            aboutWindow?.title = localizedAboutWindowTitle()
-            aboutWindow?.styleMask = [.titled, .closable]
-            aboutWindow?.isMovableByWindowBackground = true
-            aboutWindow?.setContentSize(NSSize(width: 340, height: 360))
-            aboutWindow?.center()
-            aboutWindow?.isReleasedWhenClosed = false
-            if let window = aboutWindow,
-               !window.collectionBehavior.contains(.moveToActiveSpace) {
-                // 常に現在のSpaceに追従させ、画面切り替えを防ぐ
-                window.collectionBehavior.insert(.moveToActiveSpace)
-            }
-        } else {
-            aboutWindow?.title = localizedAboutWindowTitle()
-        }
 
-        if let window = aboutWindow,
-           !window.collectionBehavior.contains(.moveToActiveSpace) {
-            window.collectionBehavior.insert(.moveToActiveSpace)
-        }
-        
-        centerAboutWindowOnActiveScreen()
-
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        aboutWindow?.makeKeyAndOrderFront(nil)
-        
-        if let observer = aboutObserver {
-            NotificationCenter.default.removeObserver(observer)
-        }
-        
-        aboutObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: aboutWindow,
-            queue: .main
-        ) { _ in
-            Task { @MainActor in
-                NSApp.setActivationPolicy(.accessory)
-            }
-        }
+    @objc private func settingsWindowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === settingsWindow else { return }
+        NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: window)
+        settingsCoordinator = nil
+        settingsViewModel = nil
+        settingsWindow = nil
+        NSApp.setActivationPolicy(.accessory)
     }
 
     private func updateLocalization() {
         mainWindow?.title = localizedMainWindowTitle()
         settingsWindow?.title = localizedSettingsWindowTitle()
         settingsCoordinator?.refreshLocalization()
-        aboutWindow?.title = localizedAboutWindowTitle()
         for window in itemEditorWindows.values {
             window.title = appSettings.localizedString(window.target.titleKey)
         }
@@ -1109,23 +1058,6 @@ final class WindowManager: NSObject, NSWindowDelegate {
 
     private func localizedSettingsWindowTitle() -> String {
         appSettings.localizedString("Settings", comment: "Settings window title")
-    }
-
-    private func localizedAboutWindowTitle() -> String {
-        appSettings.localizedString("AboutWindowTitle", comment: "About window title")
-    }
-    
-    private func centerAboutWindowOnActiveScreen() {
-        guard let window = aboutWindow else { return }
-        guard let screen = mainWindow?.screen ?? NSScreen.main else {
-            window.center()
-            return
-        }
-        var frame = window.frame
-        let visibleFrame = screen.visibleFrame
-        frame.origin.x = visibleFrame.midX - frame.width / 2
-        frame.origin.y = visibleFrame.midY - frame.height / 2
-        window.setFrame(frame, display: false, animate: false)
     }
 
     // MARK: - Focus Management

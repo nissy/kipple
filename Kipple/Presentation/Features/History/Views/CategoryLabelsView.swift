@@ -78,7 +78,7 @@ struct CategoryLabelsView: View {
     }
 }
 
-private struct CategoryLabelsLayout: Layout {
+struct CategoryLabelsLayout: Layout {
     let spacing: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

@@ -39,6 +39,11 @@ struct TextComparison: Sendable {
     let differences: [Difference]
     let selection: String
 
+    func activeDifference(at index: Int) -> Int? {
+        guard differences.count > 1, differences.indices.contains(index) else { return nil }
+        return differences[index].id
+    }
+
     init(clipboard: String, selection: String) {
         self.selection = selection
         let left = SourceLine.split(clipboard)

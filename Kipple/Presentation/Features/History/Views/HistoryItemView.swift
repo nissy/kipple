@@ -244,13 +244,13 @@ struct HistoryItemView: View {
     }
 
     private var backgroundView: some View {
-        let baseFill: AnyShapeStyle
+        let baseFill: Color
         if isSelected {
-            baseFill = AnyShapeStyle(Color.primary.opacity(0.05))
+            baseFill = .accentColor.opacity(0.22)
         } else if isQueuePreviewed {
-            baseFill = AnyShapeStyle(Color.primary.opacity(0.035))
+            baseFill = .accentColor.opacity(0.14)
         } else {
-            baseFill = AnyShapeStyle(Color.primary.opacity(isHoverActive ? 0.04 : 0.018))
+            baseFill = .primary.opacity(isHoverActive ? 0.08 : 0.018)
         }
 
         return RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -274,7 +274,7 @@ struct HistoryItemView: View {
             .font(historyFont)
             .lineLimit(1)
             .truncationMode(.tail)
-            .foregroundColor(isLinkActive ? linkColor : MainViewMetrics.TextColor.primary)
+            .foregroundStyle(isLinkActive ? linkColor : Color(nsColor: .labelColor))
             .padding(.vertical, 3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -336,10 +336,9 @@ struct HistoryItemView: View {
             let screen = currentAnchorView?.window?.screen
             Task { await desktopNotes.toggle(entry.id, on: screen) }
         } label: {
-            Image(systemName: isPosted ? "pin.fill" : "pin")
-                .font(MainViewMetrics.HistoryFilterIcon.defaultFont)
+            Image(systemName: isPosted ? "note.text" : "note.text.badge.plus")
+                .font(MainViewMetrics.HistoryFilterSidebar.iconFont)
                 .foregroundStyle(KippleButtonAppearance.foreground(isActive: isPosted))
-                .rotationEffect(.degrees(isPosted ? 0 : -45))
                 .frame(width: MainViewMetrics.HistoryColumns.rowControlSize,
                        height: MainViewMetrics.HistoryColumns.rowControlSize)
                 .background(KippleButtonAppearance.compactFill(isActive: isPosted), in: Circle())
@@ -349,6 +348,7 @@ struct HistoryItemView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+        .accessibilityAddTraits(isPosted ? .isSelected : [])
         .help(label)
     }
 
@@ -498,9 +498,8 @@ private extension HistoryItemView {
 
     func handleTap() {
         closePopover()
-        let current = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let requiredBase = NSEvent.ModifierFlags(rawValue: UInt(AppSettings.shared.actionClickModifiers))
-        let required = requiredBase.intersection(.deviceIndependentFlagsMask)
+        let current = NSEvent.modifierFlags.intersection([.command, .control, .option, .shift])
+        let required = AppSettings.shared.actionClickModifiers
 
         if entry.isActionable && !required.isEmpty && current == required {
             withFullItem { $0.performAction() }
@@ -511,14 +510,13 @@ private extension HistoryItemView {
 
     var actionHelpText: String {
         guard entry.isActionable else { return "" }
-        let required = NSEvent.ModifierFlags(rawValue: UInt(AppSettings.shared.actionClickModifiers))
+        let required = AppSettings.shared.actionClickModifiers
         let key: String
         switch required {
         case .command: key = "⌘"
         case .option: key = "⌥"
-        case .control: key = "⌃"
-        case .shift: key = "⇧"
-        default: key = "⌘"
+        case [.command, .option]: key = "⌘⌥"
+        default: return ""
         }
         let actionTitle = entry.fullItem?.actionTitle ?? NSLocalizedString("Open", comment: "Default action title")
         return String(

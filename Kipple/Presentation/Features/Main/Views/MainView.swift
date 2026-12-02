@@ -60,7 +60,6 @@ struct MainView: View {
     let onReactivatePreviousApp: (() -> Void)?
     let onAlwaysOnTopChanged: ((Bool) -> Void)?
     let onOpenSettings: (() -> Void)?
-    let onOpenAbout: (() -> Void)?
     let onQuitApplication: (() -> Void)?
     let onSetPreventAutoClose: ((Bool) -> Void)?
     let onStartTextCapture: (() -> Void)?
@@ -71,7 +70,6 @@ struct MainView: View {
         onReactivatePreviousApp: (() -> Void)? = nil,
         onAlwaysOnTopChanged: ((Bool) -> Void)? = nil,
         onOpenSettings: (() -> Void)? = nil,
-        onOpenAbout: (() -> Void)? = nil,
         onQuitApplication: (() -> Void)? = nil,
         onSetPreventAutoClose: ((Bool) -> Void)? = nil,
         onStartTextCapture: (() -> Void)? = nil
@@ -81,7 +79,6 @@ struct MainView: View {
         self.onReactivatePreviousApp = onReactivatePreviousApp
         self.onAlwaysOnTopChanged = onAlwaysOnTopChanged
         self.onOpenSettings = onOpenSettings
-        self.onOpenAbout = onOpenAbout
         self.onQuitApplication = onQuitApplication
         self.onSetPreventAutoClose = onSetPreventAutoClose
         self.onStartTextCapture = onStartTextCapture
@@ -204,6 +201,7 @@ extension MainView {
 
     var body: some View {
         mainContent
+            .background(Color(nsColor: .windowBackgroundColor).opacity(0.45).allowsHitTesting(false))
             .environment(\.locale, appSettings.appLocale)
     }
     
@@ -316,16 +314,17 @@ extension MainView {
                 keyDownMonitor = nil
             }
             keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                let window = event.window ?? NSApp.keyWindow
-                if window is ClipItemEditorWindow || window is DesktopNotePanel || isCategoryPopoverPresented {
+                guard let panel = (event.window ?? NSApp.keyWindow) as? MainGlassWindow,
+                      panel.isVisible, panel.attachedSheet == nil, !isCategoryPopoverPresented else {
                     return event
                 }
-                switch appSettings.editorHotkey(for: event) {
+                let isEditingField = (panel.firstResponder as? NSTextView)?.isFieldEditor == true
+                switch isEditingField || viewModel.isQueueModeActive ? nil : appSettings.editorHotkey(for: event) {
                 case .save:
-                    if !viewModel.isQueueModeActive { saveEditorToHistory() }
+                    saveEditorToHistory()
                     return nil
                 case .clear:
-                    if !viewModel.isQueueModeActive { clearAction() }
+                    clearAction()
                     return nil
                 case nil:
                     break

@@ -13,5 +13,5 @@ targets:
     settings:
       configs:
         Release:
-          INFOPLIST_FILE: Config/KippleUpdates.plist
+          KIPPLE_INCLUDE_UPDATER_INFO: YES
           CODE_SIGN_ENTITLEMENTS: Kipple/KippleDeveloperID.entitlements

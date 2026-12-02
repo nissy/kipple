@@ -16,17 +16,22 @@ final class MCPIntegration: ObservableObject {
     private let service: ModernClipboardService
     private let defaults: UserDefaults
     private let listener: MCPListener?
+    private let showDesktopNote: @MainActor @Sendable (ClipItem) -> Bool
     private var generation: UInt64 = 0
     private var recentRequests: [Date] = []
 
     init(
         service: ModernClipboardService = .shared,
         defaults: UserDefaults = .standard,
-        listener: MCPListener? = MCPListener()
+        listener: MCPListener? = MCPListener(),
+        showDesktopNote: @escaping @MainActor @Sendable (ClipItem) -> Bool = {
+            DesktopNoteWindowCoordinator.shared.showProtectedNote($0)
+        }
     ) {
         self.service = service
         self.defaults = defaults
         self.listener = listener
+        self.showDesktopNote = showDesktopNote
         enabled = defaults.bool(forKey: "mcpEnabled")
     }
 
@@ -137,9 +142,11 @@ final class MCPIntegration: ObservableObject {
             key: key, digest: digest, receivedAt: now,
             result: MCPReceipt(requestId: request.requestId, status: "clipboard_unknown")
         )
-        return try await service.registerMCP(items, record: record) { [weak self] in
-            self?.isActive(expected) == true
-        }
+        let noteIndexes = Set(request.items.indices.filter { request.items[$0].desktopNote == true })
+        return try await service.registerMCP(
+            items, record: record, desktopNoteIndexes: noteIndexes,
+            isEnabled: { [weak self] in self?.isActive(expected) == true }, showDesktopNote: showDesktopNote
+        )
     }
 
     private func isActive(_ expected: UInt64) -> Bool {

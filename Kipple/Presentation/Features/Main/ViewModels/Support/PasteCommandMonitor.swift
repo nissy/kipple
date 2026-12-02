@@ -29,7 +29,7 @@ final class PasteCommandMonitor: PasteCommandMonitoring {
         guard hasPermission, installHandler() else { return false }
         let status = RegisterEventHotKey(
             9, UInt32(cmdKey), EventHotKeyID(signature: Self.signature, id: 1),
-            GetEventDispatcherTarget(), 0, &hotKey
+            GetEventDispatcherTarget(), UInt32(kEventHotKeyExclusive), &hotKey
         )
         guard status == noErr, hotKey != nil else {
             Logger.shared.warning("Paste shortcut registration failed: \(status)")

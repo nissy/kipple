@@ -335,11 +335,9 @@ final class MainViewModel: ObservableObject, MainViewModelProtocol {
             // 安価な判定（Bool/UUID 比較）で早期 return し、最後に expensive な
             // localizedCaseInsensitiveContains を評価して総コストを下げる
             filtered = items.filter { item in
-                if let requiredDesktopNoteIDs, !requiredDesktopNoteIDs.contains(item.id),
-                   item.id != highlightedItemID { return false }
-                if queuedIDs.contains(item.id) || item.id == categoryEditingItemID || item.id == highlightedItemID {
-                    return true
-                }
+                if queuedIDs.contains(item.id) || item.id == highlightedItemID { return true }
+                if let requiredDesktopNoteIDs, !requiredDesktopNoteIDs.contains(item.id) { return false }
+                if item.id == categoryEditingItemID { return true }
                 if !categoryFilter.includes(item) { return false }
                 if requireURLsOnly && !item.categoryIDs.contains(BuiltInCategory.url) { return false }
                 if hasSearchQuery && !item.matchesSearch(searchQuery) { return false }

@@ -78,7 +78,7 @@ extension SimpleLineNumberRulerView {
     }
 
     func drawBorder(in rect: NSRect) {
-        NSColor.separatorColor.withAlphaComponent(0.45).set()
+        NSColor.separatorColor.set()
         let borderPath = NSBezierPath()
         let x = ruleThickness - 0.5
         borderPath.move(to: NSPoint(x: x, y: bounds.minY))
@@ -93,7 +93,7 @@ extension SimpleLineNumberRulerView {
 
         let textAttributes: [NSAttributedString.Key: Any] = [
             .font: lineNumberFont,
-            .foregroundColor: NSColor.secondaryLabelColor.withAlphaComponent(0.72)
+            .foregroundColor: NSColor.labelColor.withAlphaComponent(0.78)
         ]
 
         return (fontSize, textAttributes)
