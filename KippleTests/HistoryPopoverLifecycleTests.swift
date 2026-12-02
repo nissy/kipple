@@ -207,7 +207,8 @@ final class HistoryPopoverLifecycleTests: XCTestCase {
     }
 
     func testPopoverStaysOpenWhilePointerCrossesFromTheRow() async throws {
-        let manager = HistoryPopoverManager { .zero }
+        var pointer = CGPoint.zero
+        let manager = HistoryPopoverManager { pointer }
         let originalWindows = NSApp.windows
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
                               styleMask: [.titled], backing: .buffered, defer: false)
@@ -225,11 +226,13 @@ final class HistoryPopoverLifecycleTests: XCTestCase {
         })
         let content = try XCTUnwrap(panel.contentView)
         manager.scheduleHide(after: 0.01)
+        pointer = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
         content.mouseEntered(with: try hoverEvent(.mouseEntered, for: panel))
         manager.scheduleHide(after: 0.01)
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertTrue(panel.isVisible)
 
+        pointer = CGPoint(x: panel.frame.maxX + 1, y: panel.frame.midY)
         content.mouseExited(with: try hoverEvent(.mouseExited, for: panel))
         manager.scheduleHide(after: 0.01)
         try await Task.sleep(for: .milliseconds(50))
@@ -259,8 +262,11 @@ final class HistoryPopoverLifecycleTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertTrue(panel.isVisible)
 
-        pointer = .zero
+        pointer = CGPoint(x: panel.frame.maxX + 1, y: panel.frame.midY)
         manager.scheduleHide(after: 0.01)
+        // AppKit can deliver the enter event after the pointer has already left the panel.
+        let content = try XCTUnwrap(panel.contentView)
+        content.mouseEntered(with: try hoverEvent(.mouseEntered, for: panel))
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertFalse(panel.isVisible)
     }
