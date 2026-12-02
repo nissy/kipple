@@ -46,7 +46,7 @@ struct DesktopNoteLongText: NSViewRepresentable {
         let previousMeasurement = scroll.measurementID
         scroll.measurementID = measurementID
         scroll.onLayout = onLayout
-        context.coordinator.openLink = { _ = openURL($0) }
+        context.coordinator.openLink = { openURL($0) }
         guard let view = scroll.documentView as? NSTextView else { return }
         let isRichText = attributedText != nil
         let modeChanged = view.isRichText != isRichText

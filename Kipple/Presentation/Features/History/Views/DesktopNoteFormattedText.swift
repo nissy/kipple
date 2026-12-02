@@ -193,7 +193,7 @@ private final class DesktopNoteImageCell: NSTextAttachmentCell {
             for: textContainer, proposedLineFragment: lineFragment, glyphPosition: position, characterIndex: characterIndex
         )
         // TextKit clamps the frame's width to the line. Adjust its height by the same ratio.
-        let fullWidth = cellSize.width
+        let fullWidth = cellSize().width
         guard frame.width > 0, frame.width < fullWidth else { return frame }
         let scale = frame.width / fullWidth
         return NSRect(x: frame.minX, y: frame.minY * scale, width: frame.width, height: frame.height * scale)

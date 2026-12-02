@@ -120,7 +120,7 @@ struct DesktopNoteWebPreview: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.onLayout = onLayout
         coordinator.onHTMLValidation = onHTMLValidation
-        coordinator.openLink = { _ = openURL($0) }
+        coordinator.openLink = { openURL($0) }
         let needsMeasurement = coordinator.measurementID != measurementID
         coordinator.measurementID = measurementID
         guard coordinator.page != page else {
