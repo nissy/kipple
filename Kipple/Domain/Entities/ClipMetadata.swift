@@ -1,5 +1,9 @@
 import Foundation
 
+enum ClipDetailField: String, Codable, CaseIterable, Sendable {
+    case sourceApp, windowTitle, sourceLink, registeredAt, copiedAt
+}
+
 struct ClipMetadata: Codable, Equatable, Sendable {
     enum Source: String, Codable, Sendable {
         case clipboard, editor, ocr, mcp, unknown
@@ -11,6 +15,7 @@ struct ClipMetadata: Codable, Equatable, Sendable {
     var recordedSources: Set<Source>?
     var categoryOverrides: CategoryOverrides?
     var sourceURI: String?
+    var removedFields: Set<ClipDetailField>?
 
     var sources: Set<Source> { (recordedSources ?? []).union([source]) }
 

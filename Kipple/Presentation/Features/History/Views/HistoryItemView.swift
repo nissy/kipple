@@ -336,10 +336,9 @@ struct HistoryItemView: View {
             let screen = currentAnchorView?.window?.screen
             Task { await desktopNotes.toggle(entry.id, on: screen) }
         } label: {
-            Image(systemName: isPosted ? "pin.fill" : "pin")
-                .font(MainViewMetrics.HistoryFilterIcon.defaultFont)
+            Image(systemName: isPosted ? "note.text" : "note.text.badge.plus")
+                .font(MainViewMetrics.HistoryFilterSidebar.iconFont)
                 .foregroundStyle(KippleButtonAppearance.foreground(isActive: isPosted))
-                .rotationEffect(.degrees(isPosted ? 0 : -45))
                 .frame(width: MainViewMetrics.HistoryColumns.rowControlSize,
                        height: MainViewMetrics.HistoryColumns.rowControlSize)
                 .background(KippleButtonAppearance.compactFill(isActive: isPosted), in: Circle())
@@ -349,6 +348,7 @@ struct HistoryItemView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+        .accessibilityAddTraits(isPosted ? .isSelected : [])
         .help(label)
     }
 

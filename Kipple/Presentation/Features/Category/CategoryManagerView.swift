@@ -15,7 +15,7 @@ private enum CategoryManagerLayout {
     static let deleteColumnWidth: CGFloat = 40
     static let spacerMinWidth: CGFloat = 12
     static let listHorizontalPadding: CGFloat = 32
-    static let minimumHeight: CGFloat = 520
+    static let minimumHeight: CGFloat = 400
 
     static var minimumWidth: CGFloat {
         let columns = iconColumnWidth + nameColumnMinWidth + toggleColumnWidth + deleteColumnWidth
@@ -45,19 +45,11 @@ struct CategoryManagerView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Manage Categories").font(.headline)
-
-            Text("URL, OCR and AI are automatic categories. You can change them on each item.")
-                .font(.caption).foregroundStyle(.secondary)
             Text("Items in custom categories are kept when history is trimmed or cleared.")
-                .font(.caption).foregroundStyle(.secondary)
-            Text("AI is added to items received through MCP.")
-                .font(.caption).foregroundStyle(.secondary)
-            Text("Deleting a category keeps the history and its other categories.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.callout)
 
             HStack(spacing: CategoryManagerLayout.columnSpacing) {
-                TextField("Name", text: $name)
+                TextField("New category name", text: $name)
                     .kippleRoundedTextFieldStyle()
                     .frame(minWidth: CategoryManagerLayout.nameColumnMinWidth)
 
@@ -79,6 +71,7 @@ struct CategoryManagerView: View {
                     name = ""
                 }
                 .keyboardShortcut(.return)
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
 
             Divider()
@@ -115,7 +108,7 @@ struct CategoryManagerView: View {
                             .frame(width: CategoryManagerLayout.iconColumnWidth, alignment: .leading)
                         let isBuiltIn = store.isBuiltIn(category.id)
                         if isBuiltIn {
-                            Text(LocalizedStringKey(category.name))
+                            builtInName(for: category)
                                 .foregroundColor(CategoryManagerAppearance.builtInColor)
                                 .frame(minWidth: CategoryManagerLayout.nameColumnMinWidth, alignment: .leading)
                         } else {
@@ -142,7 +135,8 @@ struct CategoryManagerView: View {
                                 }
                             )
                             .buttonStyle(.borderless)
-                            .help(Text("Delete category"))
+                            .accessibilityLabel(Text("Delete category"))
+                            .help(Text("Deleting a category keeps the history and its other categories."))
                         } else {
                             Image(systemName: "lock.fill")
                                 .font(.system(size: 12, weight: .medium))
@@ -181,6 +175,12 @@ struct CategoryManagerView: View {
                 Text("Could not delete the category. Please try again.").foregroundStyle(.red).font(.caption)
             }
             HStack {
+                if !store.categories.isEmpty {
+                    Text("Deleting a category keeps the history and its other categories.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Spacer()
                 Button("Close") { dismiss() }
             }
@@ -193,6 +193,19 @@ struct CategoryManagerView: View {
 
 // MARK: - Helpers
 private extension CategoryManagerView {
+    @ViewBuilder
+    func builtInName(for category: UserCategory) -> some View {
+        let name = Text(LocalizedStringKey(category.name))
+        switch category.id {
+        case BuiltInCategory.ai:
+            name.help(Text("AI is added to items received through MCP."))
+        case BuiltInCategory.url, BuiltInCategory.ocr:
+            name.help(Text("URL, OCR and AI are automatic categories. You can change them on each item."))
+        default:
+            name
+        }
+    }
+
     func iconOptions(onSelect: @escaping (String) -> Void) -> some View {
         ForEach(UserCategoryStore.availableSymbols, id: \.self) { symbol in
             let title = appSettings.localizedString(UserCategoryStore.iconTitleKey(for: symbol))

@@ -114,7 +114,7 @@ struct MainViewHistorySection: View {
     private var historyFilters: some View {
         VStack(spacing: MainViewMetrics.HistoryRows.spacing) {
             HistoryFilterButton(
-                systemName: showOnlyDesktopNotes ? "pin.fill" : "pin",
+                systemName: "note.text",
                 label: Text("Show Only Desktop Notes"),
                 isActive: showOnlyDesktopNotes
             ) {

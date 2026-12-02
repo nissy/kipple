@@ -46,7 +46,7 @@ struct MainViewControlSection: View {
                     .fixedSize(horizontal: true, vertical: false)
 
                 if !editModeShortcut.isEmpty {
-                    shortcutBadge(editModeShortcut, isEnabled: !isEditorLocked)
+                    shortcutBadge(editModeShortcut)
                 }
             }
                 .padding(.horizontal, KippleButtonMetrics.editorControlHorizontalPadding)
@@ -58,11 +58,16 @@ struct MainViewControlSection: View {
         }
         .accessibilityLabel(Text(editModeButtonTitle))
         .buttonStyle(PlainButtonStyle())
-        .foregroundColor(.white)
-        .background(editModeButtonBackground)
+        .foregroundStyle(isEditing || isEditorLocked ? Color.primary : .white)
+        .background {
+            if isEditing || isEditorLocked {
+                Color(nsColor: .controlBackgroundColor)
+            } else {
+                primaryButtonBackground
+            }
+        }
         .clipShape(editorControlShape)
-        .overlay(editorControlShape.stroke(editModeButtonBorder, lineWidth: 1))
-        .shadow(color: editModeButtonShadow, radius: 4, y: 2)
+        .overlay(editorControlShape.strokeBorder(Color(nsColor: .separatorColor)))
         .disabled(isEditorLocked)
         .help(Text(editModeButtonHelpText))
         .focusable(false)
@@ -161,25 +166,19 @@ struct MainViewControlSection: View {
 
             let shortcut = getShortcutKeyDisplay()
             if !shortcut.isEmpty {
-                shortcutBadge(shortcut, isEnabled: !isSaveDisabled)
+                shortcutBadge(shortcut)
             }
         }
         .accessibilityElement()
         .accessibilityLabel(Text("editor.saveToHistory"))
     }
 
-    private func shortcutBadge(_ text: String, isEnabled: Bool = true) -> some View {
+    private func shortcutBadge(_ text: String) -> some View {
         Text(text)
             .font(.caption)
-            .foregroundColor(isEnabled ? .white : disabledEditorControlForeground)
             .padding(.horizontal, 4)
             .padding(.vertical, 2)
-            .background(
-                isEnabled
-                ? Color.white.opacity(0.25)
-                : Color.secondary.opacity(0.08)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .background(.foreground.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
     }
 
     private var editorControlShape: RoundedRectangle {
@@ -221,53 +220,12 @@ struct MainViewControlSection: View {
     }
 
     private var editModeButtonHelpText: LocalizedStringKey {
-        isEditorLocked ? "editor.locked.help" : editModeButtonTitle
+        if isEditorLocked { return "editor.locked.help" }
+        return isEditing ? "editor.mode.finishEditing.help" : editModeButtonTitle
     }
 
     private var editModeShortcut: String {
         isEditing ? "ESC" : ""
-    }
-
-    private var editModeButtonBackground: LinearGradient {
-        if isEditorLocked {
-            return lockedButtonBackground
-        }
-
-        if isEditing {
-            return dangerButtonBackground
-        }
-
-        return primaryButtonBackground
-    }
-
-    private var editModeButtonBorder: Color {
-        Color.white.opacity(0.15)
-    }
-
-    private var editModeButtonShadow: Color {
-        Color.black.opacity(0.12)
-    }
-
-    private var dangerButtonBackground: LinearGradient {
-        LinearGradient(
-            colors: [
-                Color.red,
-                Color.red.opacity(0.85)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
-
-    private var lockedButtonBackground: LinearGradient {
-        LinearGradient(
-            colors: [
-                Color.secondary.opacity(0.45),
-                Color.secondary.opacity(0.32)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
     }
 
     private var disabledButtonBackground: LinearGradient {

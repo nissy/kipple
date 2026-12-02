@@ -71,7 +71,8 @@ struct MainViewEditorSection: View {
         HStack {
             Text(statusText)
                 .font(.caption.weight(.semibold))
-                .foregroundColor(statusColor)
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .accessibilityAddTraits(.isHeader)
 
             Spacer()
         }
@@ -86,10 +87,6 @@ struct MainViewEditorSection: View {
         }
 
         return isEditing ? "editor.status.editing" : "editor.status.livePreview"
-    }
-
-    private var statusColor: Color {
-        isTextEditable ? Color(nsColor: .systemRed) : Color(nsColor: .labelColor)
     }
 
     private var editorFieldFillColor: Color {

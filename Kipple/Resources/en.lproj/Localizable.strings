@@ -86,9 +86,10 @@
 "editor.mode.startEditing" = "Edit";
 "editor.mode.editingActive" = "Editing";
 "editor.mode.finishEditing" = "Finish Editing";
+"editor.mode.finishEditing.help" = "Apply your edits to the clipboard and finish editing.";
 "editor.mode.locked" = "Editing Locked";
 "editor.status.livePreview" = "Current Clipboard";
-"editor.status.editing" = "Unapplied Clipboard";
+"editor.status.editing" = "Editing Clipboard";
 "editor.status.locked" = "Editing Locked";
 "editor.locked.help" = "Editing is unavailable during queue paste mode.";
 "editor.trim" = "Trim";
@@ -245,6 +246,11 @@
 "Update the AI client configuration" = "Update the AI client configuration";
 "Edit Item" = "Edit Item";
 "Add History Item" = "Add History Item";
+"No details" = "No details";
+"Source application" = "Source app";
+"Window title" = "Window title";
+"First registered" = "First registered";
+"Remove %@" = "Remove %@";
 "Item metadata" = "Details";
 "Title" = "Title";
 "Content" = "Content";
@@ -286,6 +292,7 @@
 "Match" = "Match";
 "Match all" = "Match all";
 "Match any" = "Match any";
+"New category name" = "New category name";
 "URL, OCR and AI are automatic categories. You can change them on each item." = "URL, OCR and AI are automatic categories. You can change them on each item.";
 "Items in custom categories are kept when history is trimmed or cleared." = "Items in custom categories are kept when history is trimmed or cleared.";
 "AI is added to items received through MCP." = "AI is added to items received through MCP.";
@@ -664,7 +671,7 @@
 "settings.paste.intro" = "Use two shortcuts to paste with the original formatting or as plain text.";
 "settings.capture.intro" = "Copy text you cannot select in an image or video. Press the shortcut and drag over the text to add it to the clipboard and history.";
 "settings.compare.intro" = "Copy the original text, select text in another app, then press the shortcut to see the differences side by side.";
-"settings.notes.intro" = "Keep text handy on your desktop. Click the pin in history or create a note directly from the app you are using.";
+"settings.notes.intro" = "Keep text handy on your desktop. Click the note icon in history or create a note directly from the app you are using.";
 "settings.editor.intro" = "Edit clipboard text in Kipple and save it to history. You can also trim whitespace or format JSON and YAML.";
 "settings.ai.intro" = "Add text to Kipple or post a desktop note from clients such as Codex and Claude Code.";
 "settings.history.shortcut.help" = "Open copy history and the live editor from any app.";
@@ -674,10 +681,8 @@
 "settings.paste.format.help" = "Plain text removes styling such as bold and text color.";
 "settings.paste.queue.help" = "Turn on queue mode in history and select items in order. Each press of ⌘V in the destination app pastes the next item.";
 "settings.capture.shortcut.help" = "Works while you are using another app.";
-"settings.compare.before" = "Work starts in the morning.";
-"settings.compare.after" = "Work starts in the afternoon.";
-"settings.compare.removed" = "morning";
-"settings.compare.added" = "afternoon";
+"settings.compare.before" = "Work starts in the morning.\nUse room A.";
+"settings.compare.after" = "Work starts in the afternoon.\nUse room B.";
 "settings.notes.display.help" = "Automatic uses the history window’s display for notes created from history, and the main display otherwise.";
 "settings.editor.keys.help" = "Include Command, Control, or Option. These shortcuts also work while editing a desktop note.";
 "settings.ai.access.help" = "Local programs running as your user can add text, update the clipboard, or post notes. They cannot read history.";

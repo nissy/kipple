@@ -180,7 +180,7 @@ actor SwiftDataRepository: ClipboardRepositoryProtocol {
             predicate: #Predicate { entity in entity.timestamp < date }
         )
         let models = try context.fetch(descriptor)
-        for model in models where !model.hasCustomCategory {
+        for model in models where model.canExpireByCopyDate {
             context.delete(model)
         }
         try saveIfNeeded(context)

@@ -35,6 +35,8 @@ Kipple automatically saves copied text and shows it in a compact menu bar window
 
 Each history item can hold up to 80,000 characters. Use **Add History Item** to create an entry manually, or right-click an entry and choose **Edit Item** to update its title, text, and categories.
 
+Open **Details** to remove individual source or date fields. Choose **Save** to apply the changes.
+
 History items can include the following information.
 
 - copied text
@@ -56,7 +58,7 @@ Kipple includes built-in `None`, `URL`, `OCR`, and `AI` categories. You can also
 
 ### Desktop Notes
 
-Click the pin icon next to a history item to post it to your desktop. Edit or copy the note and choose from 16 colors. Use **Fit to Content** to resize the note to its text. The note also shows the source app, window title, and a clickable web link when available.
+Click the note icon next to a history item to post it to your desktop. Edit or copy the note and choose from 16 colors. Use **Fit to Content** to resize the note to its text. The note also shows the source app, window title, and a clickable web link when available.
 
 The first time a note opens, Kipple prefers the original formatting and otherwise checks for Markdown. The display button shows the format in use. Choose **Plain Text**, **Markdown**, **HTML**, **RTF**, or **RTFD** from its menu. Original formats require the corresponding clipboard data. Kipple remembers the format for each note.
 

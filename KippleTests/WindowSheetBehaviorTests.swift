@@ -128,6 +128,9 @@ final class WindowSheetBehaviorTests: XCTestCase {
         window.displayIfNeeded()
 
         let editor = try XCTUnwrap(window.contentView.flatMap(findEditor))
+        XCTAssertIdentical(window.firstResponder, editor)
+        XCTAssertEqual(editor.enclosingScrollView?.rulersVisible, true)
+        XCTAssertTrue(editor.enclosingScrollView?.verticalRulerView is SimpleLineNumberRulerView)
         let viewport = try XCTUnwrap(editor.enclosingScrollView?.contentSize)
         let lineHeight = try XCTUnwrap(editor.defaultParagraphStyle?.minimumLineHeight)
         XCTAssertEqual(viewport.height - editor.textContainerInset.height * 2, lineHeight * 10, accuracy: 1)
@@ -191,8 +194,7 @@ final class WindowSheetBehaviorTests: XCTestCase {
         await Task.yield()
         window.displayIfNeeded()
 
-        let titleEditor = try XCTUnwrap(window.firstResponder as? NSTextView)
-        XCTAssertTrue(titleEditor.isFieldEditor)
+        let titleEditor = try focusTitle(in: window)
         titleEditor.setMarkedText(
             "へんかん",
             selectedRange: NSRange(location: 4, length: 0),
@@ -207,6 +209,119 @@ final class WindowSheetBehaviorTests: XCTestCase {
         titleEditor.unmarkText()
         window.sendEvent(escape)
         XCTAssertFalse(window.isVisible)
+    }
+
+    func testReturnFromTitleFocusesBodyAndSavesBothFields() async throws {
+        let repository = try SwiftDataRepository.make(inMemory: true)
+        let service = ModernClipboardService(testRepository: repository)
+        let adapter = ModernClipboardServiceAdapter(modernService: service, refreshPeriodically: false)
+        let manager = WindowManager()
+        let window = manager.openItemEditor(nil, adapter: adapter)
+        defer { window.close() }
+        let titleEditor = try focusTitle(in: window)
+        titleEditor.insertText("打ち合わせ", replacementRange: titleEditor.selectedRange())
+        let enter = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\r",
+            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
+        ))
+        window.sendEvent(enter)
+
+        let editor = try XCTUnwrap(window.contentView.flatMap(findEditor))
+        let deadline = ContinuousClock.now + .seconds(2)
+        while window.firstResponder !== editor && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertIdentical(window.firstResponder, editor)
+        editor.insertText("議事録", replacementRange: editor.selectedRange())
+        let save = try find(AppSettings.shared.localizedString("Save"), in: window, role: .button)
+        XCTAssertEqual(save.accessibilityPerformPress?(), true)
+        let saveDeadline = ContinuousClock.now + .seconds(3)
+        while window.isVisible && ContinuousClock.now < saveDeadline { try await Task.sleep(for: .milliseconds(20)) }
+        let saved = try await repository.loadAll()
+        XCTAssertEqual(saved.first?.title, "打ち合わせ")
+        XCTAssertEqual(saved.first?.content, "議事録")
+    }
+
+    private func focusTitle(in window: NSWindow) throws -> NSTextView {
+        activateAccessibilityTree()
+        _ = try find(AppSettings.shared.localizedString("Title"), in: window, role: .textField)
+        func findField(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            return view.subviews.lazy.compactMap(findField).first
+        }
+        let field = try XCTUnwrap(window.contentView.flatMap(findField))
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        XCTAssertTrue(editor.isFieldEditor)
+        return editor
+    }
+
+    func testHistoryEditorStagesMultipleCategoriesUntilSave() async throws {
+        let repository = try SwiftDataRepository.make(inMemory: true)
+        let item = ClipItem(content: "https://example.com")
+        try await repository.save([item])
+        let service = ModernClipboardService(testRepository: repository)
+        let adapter = ModernClipboardServiceAdapter(modernService: service, refreshPeriodically: false)
+        await service.loadHistoryFromRepository()
+        await adapter.refreshHistoryForTesting()
+        let manager = WindowManager()
+        let window = manager.openItemEditor(item, adapter: adapter)
+        defer { window.close() }
+        activateAccessibilityTree()
+        let picker = try find(AppSettings.shared.localizedString("Edit categories"), in: window, role: .button)
+        XCTAssertEqual(picker.accessibilityPerformPress?(), true)
+        let deadline = ContinuousClock.now + .seconds(3)
+        var checkbox: AnyObject?
+        repeat {
+            try await Task.sleep(for: .milliseconds(20))
+            checkbox = NSApp.windows.filter(\.isVisible).flatMap { descendants(of: $0) }.first {
+                $0.accessibilityRole?() == .checkBox && $0.accessibilityLabel?() == "OCR"
+            }
+        } while checkbox == nil && ContinuousClock.now < deadline
+        XCTAssertEqual(try XCTUnwrap(checkbox).accessibilityPerformPress?(), true)
+        _ = try find("URL, OCR", in: window, role: .button)
+        XCTAssertEqual(adapter.history.first?.categoryIDs, [BuiltInCategory.url])
+        let save = try find(AppSettings.shared.localizedString("Save"), in: window, role: .button)
+        XCTAssertEqual(save.accessibilityPerformPress?(), true)
+        let saveDeadline = ContinuousClock.now + .seconds(3)
+        while window.isVisible && ContinuousClock.now < saveDeadline { try await Task.sleep(for: .milliseconds(20)) }
+        let saved = try await repository.loadAll()
+        XCTAssertEqual(saved.first?.categoryIDs, [BuiltInCategory.url, BuiltInCategory.ocr])
+    }
+
+    func testDeletingAnEditorDetailIsStagedUntilSave() async throws {
+        let repository = try SwiftDataRepository.make(inMemory: true)
+        let item = ClipItem(content: "A memo", sourceApp: "Safari", windowTitle: "Meeting",
+                            metadata: ClipMetadata(title: "My memo", sourceURI: "https://example.com/notes"))
+        try await repository.save([item])
+        let service = ModernClipboardService(testRepository: repository)
+        let adapter = ModernClipboardServiceAdapter(modernService: service, refreshPeriodically: false)
+        await service.loadHistoryFromRepository()
+        await adapter.refreshHistoryForTesting()
+        let manager = WindowManager()
+        let settings = AppSettings.shared
+        let removeLink = String(format: settings.localizedString("Remove %@"), settings.localizedString("Source Link"))
+        activateAccessibilityTree()
+        for action in ["Cancel", "Save"] {
+            let window = manager.openItemEditor(item, adapter: adapter)
+            defer { window.close() }
+            let details = try find(settings.localizedString("Item metadata"), in: window, role: .disclosureTriangle)
+            XCTAssertEqual(details.accessibilityPerformPress?(), true)
+            let remove = try find(removeLink, in: window, role: .button)
+            XCTAssertEqual(remove.accessibilityPerformPress?(), true)
+            _ = try find("Meeting", in: window)
+            XCTAssertFalse(descendants(of: window).contains { $0.accessibilityLabel?() == removeLink })
+            XCTAssertEqual(adapter.history.first?.metadata?.sourceURI, item.metadata?.sourceURI)
+            let button = try find(settings.localizedString(action), in: window, role: .button)
+            XCTAssertEqual(button.accessibilityPerformPress?(), true)
+            let deadline = ContinuousClock.now + .seconds(3)
+            while window.isVisible && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertFalse(window.isVisible)
+            let saved = try await repository.loadAll()
+            XCTAssertEqual(saved.first?.metadata?.sourceURI, action == "Cancel" ? item.metadata?.sourceURI : nil)
+            XCTAssertEqual(saved.first?.sourceApp, item.sourceApp)
+        }
     }
 
     private func escapeEvent(for window: NSWindow) throws -> NSEvent {

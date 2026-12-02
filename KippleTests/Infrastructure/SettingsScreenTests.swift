@@ -56,6 +56,7 @@ final class SettingsScreenTests: XCTestCase {
         settings.appLanguage = .english
         model.selectedTab = .comparison
         _ = try find("Work starts in the afternoon.", in: window)
+        _ = try find("Use room B.", in: window)
     }
 
     func testPanelOpensSettingsAndHasNoSeparateAboutAction() throws {
@@ -336,43 +337,6 @@ final class SettingsScreenTests: XCTestCase {
         })
     }
 
-    func activateAccessibilityTree() {
-        // Ask AppKit for this test host’s windows so SwiftUI vends its accessibility elements.
-        DispatchQueue.global().async {
-            let app = AXUIElementCreateApplication(getpid())
-            var windows: CFTypeRef?
-            AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windows)
-        }
-    }
-
-    func find(_ text: String, in window: NSWindow, role: NSAccessibility.Role? = nil) throws -> AnyObject {
-        let deadline = ContinuousClock.now + .seconds(5)
-        var labels: [String] = []
-        repeat {
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-            window.contentView?.layoutSubtreeIfNeeded()
-            let nodes = descendants(of: window)
-            labels = nodes.flatMap { [$0.accessibilityLabel?(), value(of: $0)].compactMap { $0 } }
-            if let node = nodes.first(where: {
-                (role == nil || $0.accessibilityRole?() == role)
-                    && ($0.accessibilityLabel?() == text || (value(of: $0)) == text)
-            }) { return node }
-        } while ContinuousClock.now < deadline
-        throw NSError(domain: "SettingsScreenTests", code: 1, userInfo: [
-            NSLocalizedDescriptionKey: "Missing \(text). Visible controls: \(labels.joined(separator: ", "))"
-        ])
-    }
-
-    private func value(of node: AnyObject) -> String? {
-        let selector = NSSelectorFromString("accessibilityValue")
-        guard node.responds(to: selector) else { return nil }
-        return node.perform(selector)?.takeUnretainedValue() as? String
-    }
-
-    private func descendants(of node: AnyObject) -> [AnyObject] {
-        [node] + (node.accessibilityChildren?() ?? []).flatMap { descendants(of: $0 as AnyObject) }
-    }
-
     private func attachScreen(_ name: String, view: NSView) {
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: bitmap)
@@ -491,5 +455,45 @@ extension SettingsScreenTests {
         throw NSError(domain: "SettingsScreenTests", code: 2, userInfo: [
             NSLocalizedDescriptionKey: "Font search field did not appear"
         ])
+    }
+}
+
+@MainActor
+extension XCTestCase {
+    func activateAccessibilityTree() {
+        // Ask AppKit for this test host’s windows so SwiftUI vends its accessibility elements.
+        DispatchQueue.global().async {
+            let app = AXUIElementCreateApplication(getpid())
+            var windows: CFTypeRef?
+            AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windows)
+        }
+    }
+
+    func find(_ text: String, in window: NSWindow, role: NSAccessibility.Role? = nil) throws -> AnyObject {
+        let deadline = ContinuousClock.now + .seconds(5)
+        var labels: [String] = []
+        repeat {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            window.contentView?.layoutSubtreeIfNeeded()
+            let nodes = descendants(of: window)
+            labels = nodes.flatMap { [$0.accessibilityLabel?(), value(of: $0)].compactMap { $0 } }
+            if let node = nodes.first(where: {
+                (role == nil || $0.accessibilityRole?() == role)
+                    && ($0.accessibilityLabel?() == text || (value(of: $0)) == text)
+            }) { return node }
+        } while ContinuousClock.now < deadline
+        throw NSError(domain: "AccessibilityTest", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: "Missing \(text). Visible controls: \(labels.joined(separator: ", "))"
+        ])
+    }
+
+    private func value(of node: AnyObject) -> String? {
+        let selector = NSSelectorFromString("accessibilityValue")
+        guard node.responds(to: selector) else { return nil }
+        return node.perform(selector)?.takeUnretainedValue() as? String
+    }
+
+    func descendants(of node: AnyObject) -> [AnyObject] {
+        [node] + (node.accessibilityChildren?() ?? []).flatMap { descendants(of: $0 as AnyObject) }
     }
 }

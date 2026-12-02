@@ -86,9 +86,10 @@
 "editor.mode.startEditing" = "編集する";
 "editor.mode.editingActive" = "編集中";
 "editor.mode.finishEditing" = "編集を終了";
+"editor.mode.finishEditing.help" = "編集内容をクリップボードに反映して終了します。";
 "editor.mode.locked" = "編集ロック中";
 "editor.status.livePreview" = "現在のクリップボード";
-"editor.status.editing" = "未反映のクリップボード";
+"editor.status.editing" = "クリップボードを編集中";
 "editor.status.locked" = "編集ロック中";
 "editor.locked.help" = "連続ペースト中は編集できません";
 "editor.trim" = "トリム";
@@ -245,6 +246,11 @@
 "Update the AI client configuration" = "AIクライアントの接続設定を更新してください。";
 "Edit Item" = "履歴を編集";
 "Add History Item" = "履歴を追加";
+"No details" = "詳細情報はありません";
+"Source application" = "登録元アプリ";
+"Window title" = "ウィンドウ名";
+"First registered" = "初回登録日時";
+"Remove %@" = "%@を削除";
 "Item metadata" = "詳細情報";
 "Title" = "タイトル";
 "Content" = "本文";
@@ -286,6 +292,7 @@
 "Match" = "一致条件";
 "Match all" = "すべて含む";
 "Match any" = "いずれかを含む";
+"New category name" = "新しいカテゴリ名";
 "URL, OCR and AI are automatic categories. You can change them on each item." = "URL・OCR・AIは自動で付きます。履歴ごとに付け外しできます。";
 "Items in custom categories are kept when history is trimmed or cleared." = "自作カテゴリが付いた履歴は、件数上限や一括削除から保護されます。";
 "AI is added to items received through MCP." = "AIはMCP経由で受け取った履歴に付きます。";
@@ -664,7 +671,7 @@
 "settings.paste.intro" = "コピー元の書式を保つか、文字だけを貼り付けるかを、2つのキーで使い分けられます。";
 "settings.capture.intro" = "画像や動画など、選択できない文字をコピーできます。ショートカットを押して画面上の範囲をドラッグすると、読み取った文字がクリップボードと履歴に入ります。";
 "settings.compare.intro" = "元の文章をコピーし、別のアプリで比べたい文章を選んでキーを押すと、違いが左右に表示されます。";
-"settings.notes.intro" = "手元に置きたいテキストをデスクトップに貼っておけます。履歴のピンを押すか、作業中のアプリから直接作成できます。";
+"settings.notes.intro" = "手元に置きたいテキストをデスクトップに貼っておけます。履歴の付箋アイコンを押すか、作業中のアプリから直接作成できます。";
 "settings.editor.intro" = "Kippleのウインドウでクリップボードの文章を編集し、履歴に保存できます。前後の空白を取り除いたり、JSONやYAMLを整形したりできます。";
 "settings.ai.intro" = "CodexやClaude Codeなどから、Kippleにテキストを登録したり付箋を表示したりできます。";
 "settings.history.shortcut.help" = "ほかのアプリからコピー履歴とライブエディタを呼び出せます。";
@@ -674,10 +681,8 @@
 "settings.paste.format.help" = "「書式なし」を選ぶと、太字や文字色を外して貼り付けます。";
 "settings.paste.queue.help" = "履歴でキューモードをオンにして、貼り付けたい項目を順番に選びます。貼り付け先で⌘Vを押すたびに次の項目に進みます。";
 "settings.capture.shortcut.help" = "ほかのアプリを使っているときにも呼び出せます。";
-"settings.compare.before" = "作業は午前に開始します。";
-"settings.compare.after" = "作業は午後に開始します。";
-"settings.compare.removed" = "前";
-"settings.compare.added" = "後";
+"settings.compare.before" = "作業は午前に開始します。\n会議室はAです。";
+"settings.compare.after" = "作業は午後に開始します。\n会議室はBです。";
 "settings.notes.display.help" = "「自動」では、履歴から作るとその画面に、それ以外はメイン画面に付箋が開きます。";
 "settings.editor.keys.help" = "⌘・⌃・⌥ のいずれかを組み合わせます。付箋の編集中も同じキーで保存・クリアできます。";
 "settings.ai.access.help" = "このMacで同じユーザーが実行するプログラムから登録できます。クリップボードの更新にも対応します。履歴の読み取りはできません。";

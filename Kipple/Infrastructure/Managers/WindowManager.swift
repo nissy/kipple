@@ -26,15 +26,15 @@ final class ClipItemEditorWindow: NSWindow {
         var titleKey: String { self == .newItem ? "Add History Item" : "Edit Item" }
     }
 
-    static var preferredEditorHeight: CGFloat {
+    static func editorHeight(lines: Int = 10) -> CGFloat {
         let lineHeight = calculateFixedLineHeight(for: FontManager.shared.editorFont)
         let verticalPadding = FontManager.currentEditorLayoutSettings().verticalPadding
-        return lineHeight * 10 + verticalPadding * 2
+        return lineHeight * CGFloat(lines) + verticalPadding * 2
     }
 
-    static func initialContentSize(for target: Target) -> NSSize {
-        let controlsHeight: CGFloat = target == .newItem ? 420 : 535
-        return NSSize(width: 560, height: controlsHeight + preferredEditorHeight)
+    static func initialContentSize(for _: Target) -> NSSize {
+        let controlsHeight: CGFloat = 206
+        return NSSize(width: 560, height: controlsHeight + editorHeight())
     }
     let target: Target
     var isSaving = false
@@ -929,7 +929,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
     }
     
     @discardableResult
-    func openItemEditor(_ item: ClipItem? = nil) -> NSWindow {
+    func openItemEditor(_ item: ClipItem? = nil, adapter: ModernClipboardServiceAdapter = .shared) -> NSWindow {
         let target = item.map { ClipItemEditorWindow.Target.item($0.id) } ?? .newItem
         if let window = itemEditorWindows[target] {
             window.makeKeyAndOrderFront(nil)
@@ -940,6 +940,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
         let view = ClipDetailsView(
             item: item,
             target: target,
+            adapter: adapter,
             onClose: { [weak window] in window?.close() },
             onSavingChanged: { [weak window] in window?.isSaving = $0 }
         )
@@ -961,6 +962,10 @@ final class WindowManager: NSObject, NSWindowDelegate {
         positionItemEditor(window)
         itemEditorWindows[target] = window
         window.makeKeyAndOrderFront(nil)
+        if let editor = findTextView(in: window.contentView) {
+            window.initialFirstResponder = editor
+            window.makeFirstResponder(editor)
+        }
         return window
     }
 
@@ -980,7 +985,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
             window.center()
         }
         let contentSize = window.contentRect(forFrameRect: window.frame).size
-        window.contentMinSize = NSSize(width: min(440, contentSize.width), height: min(520, contentSize.height))
+        window.contentMinSize = NSSize(width: min(440, contentSize.width), height: min(330, contentSize.height))
     }
 
     // MARK: - Settings Window

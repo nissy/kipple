@@ -240,7 +240,7 @@ private struct DesktopNoteEditActions: View {
                     border: .primary.opacity(0.17)
                 ))
             Button("Save", action: onSave)
-                .buttonStyle(style(fill: ClipEditorButtonStyle.accent, foreground: .white, border: .clear))
+                .buttonStyle(style(fill: .accentColor, foreground: .white, border: .clear))
         }
         .fixedSize()
         .frame(maxWidth: .infinity, alignment: .trailing)

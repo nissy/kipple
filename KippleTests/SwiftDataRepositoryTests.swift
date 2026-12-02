@@ -22,6 +22,68 @@ final class SwiftDataRepositoryTests: XCTestCase, @unchecked Sendable {
         try await super.tearDown()
     }
 
+    func testEachMetadataRemovalPersistsIndependentlyAndSurvivesDuplicateCapture() async throws {
+        let items = ClipDetailField.allCases.map { field in
+            ClipItem(content: field.rawValue, sourceApp: "Safari", windowTitle: "Meeting",
+                     bundleIdentifier: "com.apple.Safari", processID: 12,
+                     metadata: ClipMetadata(title: "Memo", createdAt: Date(), source: .ocr,
+                                            sourceURI: "https://example.com/notes"))
+        }
+        try await repository.save(items)
+        let service = ModernClipboardService(testRepository: repository)
+        await service.loadHistoryFromRepository()
+        let before = await service.getHistory()
+        for (field, item) in zip(ClipDetailField.allCases, items) {
+            try await service.updateDetails(id: item.id, removing: [field])
+        }
+        let saved = try await repository.loadAll()
+        XCTAssertEqual(saved.map(\.id), before.map(\.id))
+        for (field, item) in zip(ClipDetailField.allCases, items) {
+            let result = try XCTUnwrap(saved.first { $0.id == item.id })
+            XCTAssertEqual(result.metadata?.removedFields, [field])
+            XCTAssertEqual(result.sourceApp, field == .sourceApp ? nil : item.sourceApp)
+            XCTAssertEqual(result.bundleIdentifier, field == .sourceApp ? nil : item.bundleIdentifier)
+            XCTAssertEqual(result.processID, field == .sourceApp ? nil : item.processID)
+            XCTAssertEqual(result.windowTitle, field == .windowTitle ? nil : item.windowTitle)
+            XCTAssertEqual(result.metadata?.sourceURI, field == .sourceLink ? nil : item.metadata?.sourceURI)
+            XCTAssertEqual(result.metadata?.createdAt, field == .registeredAt ? nil : item.metadata?.createdAt)
+            XCTAssertEqual(result.copiedAt, field == .copiedAt ? nil : result.timestamp)
+            XCTAssertEqual(result.title, item.title)
+            XCTAssertEqual(result.categoryIDs, item.categoryIDs)
+            var recaptured = item
+            recaptured.inheritDetails(from: result)
+            XCTAssertEqual(recaptured.metadata, result.metadata)
+            XCTAssertEqual(recaptured.sourceApp, result.sourceApp)
+            XCTAssertEqual(recaptured.windowTitle, result.windowTitle)
+        }
+    }
+
+    func testRemovingCopyDatesErasesTheirStoredValuesAndPreservesHistoryOrder() async throws {
+        let items = (0..<5).map { index in
+            var item = ClipItem(content: "Item \(index)")
+            item.timestamp = Date(timeIntervalSince1970: Double(500 - index * 100))
+            return item
+        }
+        try await repository.save(items)
+        let service = ModernClipboardService(testRepository: repository)
+        await service.loadHistoryFromRepository()
+        let initial = try await repository.loadAll()
+        for index in [2, 0, 4, 1, 3] {
+            try await service.updateDetails(id: initial[index].id, removing: [.copiedAt])
+            let saved = try await repository.loadAll()
+            XCTAssertEqual(saved.map(\.id), initial.map(\.id))
+            XCTAssertNotEqual(saved[index].timestamp, initial[index].timestamp)
+            XCTAssertNil(saved[index].copiedAt)
+        }
+        await service.updateItem(initial[2])
+        let afterStaleUpdate = await service.getHistory()
+        XCTAssertNil(afterStaleUpdate[2].copiedAt)
+        XCTAssertNotEqual(afterStaleUpdate[2].timestamp, initial[2].timestamp)
+        try await repository.deleteItemsOlderThan(.distantFuture)
+        let undated = try await repository.loadAll()
+        XCTAssertEqual(undated.map(\.id), initial.map(\.id))
+    }
+
     func testSaveAndLoad() async throws {
         // Given
         let items = [

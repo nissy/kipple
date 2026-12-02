@@ -66,20 +66,10 @@ struct HistoryCategoryMenu: View {
                 Text("Edit categories").font(.headline)
                 Text("Select multiple categories. Automatic categories can also be removed.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(store.assignable()) { category in
-                            Toggle(isOn: Binding(
-                                get: { categoryIDs.contains(category.id) },
-                                set: { enabled in update(.set(category.id, enabled: enabled)) }
-                            )) {
-                                Label(category.name, systemImage: store.iconName(for: category))
-                            }
-                            .toggleStyle(.checkbox)
-                            .disabled(isSaving || onChangeCategory == nil)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(2)
-                }.frame(maxHeight: 280)
+                HistoryCategoryChecklist { id in
+                    Binding(get: { categoryIDs.contains(id) }, set: { update(.set(id, enabled: $0)) })
+                }
+                .disabled(isSaving || onChangeCategory == nil)
                 if saveError {
                     Text("Could not save categories. Please try again.").font(.caption).foregroundStyle(.red)
                 }
@@ -113,5 +103,26 @@ struct HistoryCategoryMenu: View {
 
     private func categoryNames(_ categories: [UserCategory]) -> String {
         categories.isEmpty ? store.noneCategory().name : categories.map(\.name).joined(separator: ", ")
+    }
+}
+
+struct HistoryCategoryChecklist: View {
+    let selection: (UUID) -> Binding<Bool>
+    @ObservedObject private var store = UserCategoryStore.shared
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(store.assignable()) { category in
+                    Toggle(isOn: selection(category.id)) {
+                        Label(category.name, systemImage: store.iconName(for: category))
+                    }
+                    .toggleStyle(.checkbox)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(2)
+        }
+        .frame(maxHeight: 280)
     }
 }

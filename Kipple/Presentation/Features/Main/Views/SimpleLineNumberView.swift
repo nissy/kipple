@@ -55,13 +55,13 @@ struct SimpleLineNumberView: NSViewRepresentable {
         applyEditorBackground(to: scrollView, textView: textView)
         
         // カスタムルーラービューを設定
-        let lineNumberView = SimpleLineNumberRulerView(textView: textView)
-        lineNumberView.fixedLineHeight = lineHeight // 固定行高を渡す
-        lineNumberView.backgroundColor = rulerBackgroundColor
-        scrollView.verticalRulerView = lineNumberView
+        let ruler = SimpleLineNumberRulerView(textView: textView)
+        ruler.fixedLineHeight = lineHeight
+        ruler.backgroundColor = rulerBackgroundColor
+        scrollView.verticalRulerView = ruler
         scrollView.hasVerticalRuler = true
         scrollView.rulersVisible = true
-        
+
         // 参照を保存
         coordinator.textView = textView
         coordinator.scrollView = scrollView

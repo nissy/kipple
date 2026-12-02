@@ -44,6 +44,8 @@ final class TextComparisonTests: XCTestCase {
         let comparison = TextComparison(clipboard: "b\n\nr2👩🏽‍💻3\n3 👩🏽‍💻2deb", selection: "r ea\nr ")
         XCTAssertEqual(comparison.differences.map(\.row), [0, 2, 2, 3])
         XCTAssertEqual(comparison.differences.map(\.id), [0, 1, 3, 2])
+        XCTAssertEqual(comparison.activeDifference(at: 2), 3)
+        XCTAssertNil(comparison.activeDifference(at: comparison.differences.count))
         for difference in comparison.differences {
             let row = comparison.rows[difference.row]
             XCTAssertTrue(row.left?.containsDifference(difference.id) == true
@@ -64,6 +66,7 @@ final class TextComparisonTests: XCTestCase {
         XCTAssertTrue(same.differences.isEmpty)
         let different = TextComparison(clipboard: "行1\n行2", selection: "行1\n 行2")
         XCTAssertEqual(different.differences.map(\.row), [1])
+        XCTAssertNil(different.activeDifference(at: 0))
     }
 
     func testSplittingAndJoiningALineMarksOnlyTheLineBreak() {

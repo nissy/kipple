@@ -431,7 +431,7 @@ actor ModernClipboardService: ModernClipboardServiceProtocol {
         // Preserve the history identity and details when copying the same text.
         if let existing = history.first(where: { $0.content == content }) {
             item.id = existing.id
-            item.metadata = (item.metadata ?? ClipMetadata()).inheritingDetails(from: existing.metadata)
+            item.inheritDetails(from: existing)
         }
         guard generation == copyGeneration, !Task.isCancelled, await shouldCopy() else {
             _ = await recordClipboardWrite(-1)
@@ -559,7 +559,7 @@ actor ModernClipboardService: ModernClipboardServiceProtocol {
                 newItem = existingItem
             } else {
                 newItem.userCategoryId = existingItem.userCategoryId
-                newItem.metadata = (newItem.metadata ?? ClipMetadata()).inheritingDetails(from: existingItem.metadata)
+                newItem.inheritDetails(from: existingItem)
             }
         } else if !ClipboardTextLimit.allows(item.content) {
             // Previously saved text can still be copied even if it has since left history.
@@ -696,7 +696,8 @@ actor ModernClipboardService: ModernClipboardServiceProtocol {
                 return
             }
             var updated = item
-            updated.metadata = (item.metadata ?? ClipMetadata()).inheritingDetails(from: history[index].metadata)
+            if history[index].copiedAt == nil { updated.timestamp = history[index].timestamp }
+            updated.inheritDetails(from: history[index])
             history[index] = withDefinedCategories(updated)
             rebuildContentLookup()
 
@@ -917,7 +918,7 @@ actor ModernClipboardService: ModernClipboardServiceProtocol {
         if let existingIndex = indexOfExistingContent(item.content) {
             let existingItem = history[existingIndex]
             newItem.id = existingItem.id
-            newItem.metadata = (newItem.metadata ?? ClipMetadata()).inheritingDetails(from: existingItem.metadata)
+            newItem.inheritDetails(from: existingItem)
             // Preserve the user-assigned category from existing item
             newItem.userCategoryId = existingItem.userCategoryId
             // Remove the existing item
@@ -1279,14 +1280,17 @@ extension ModernClipboardService {
         return try await repository.receipt(for: key)
     }
 
-    func createHistoryItem(title: String?, content: String, categoryChanges: [UUID: Bool]) async throws {
+    func createHistoryItem(
+        title: String?, content: String, categoryChanges: [UUID: Bool], removing fields: Set<ClipDetailField> = []
+    ) async throws {
         await mutationGate.acquire()
         defer { mutationGate.release() }
         guard !content.isEmpty else { throw ClipItemEditError.emptyContent }
         guard ClipboardTextLimit.allows(content) else { throw ClipItemEditError.contentTooLong }
         guard indexOfExistingContent(content) == nil else { throw ClipItemEditError.duplicateContent }
         let draft = makeEditorItem(content: content, windowTitle: nil)
-        let item = try await itemApplyingDetails(draft, title: title, categoryChanges: categoryChanges)
+        var item = try await itemApplyingDetails(draft, title: title, categoryChanges: categoryChanges)
+        item.removeDetails(fields)
         let candidate = historyWithinLimit([item] + history)
         guard candidate.first?.id == item.id else { throw MCPFailure.capacity }
         try await saveHistory(candidate)
@@ -1302,6 +1306,7 @@ extension ModernClipboardService {
         title: String? = nil,
         content: String? = nil,
         categoryChanges: [UUID: Bool] = [:],
+        removing fields: Set<ClipDetailField> = [],
         allowsRemovingRichText: Bool = true
     ) async throws {
         await mutationGate.acquire()
@@ -1321,6 +1326,10 @@ extension ModernClipboardService {
             item = item.replacingContent(with: content)
         }
         item = try await itemApplyingDetails(item, title: title, categoryChanges: categoryChanges)
+        if fields.contains(.copiedAt), original.copiedAt != nil {
+            item.timestamp = orderingDateForUndatedItem(at: index)
+        }
+        item.removeDetails(fields)
         guard item != original else { return }
         var candidate = history
         candidate[index] = item
@@ -1329,6 +1338,28 @@ extension ModernClipboardService {
         if item.content != original.content { rebuildContentLookup() }
         markHistoryChanged()
         notifyHistoryObservers()
+    }
+
+    // Older stores use the same column for copy time and sort order. When the user erases
+    // the copy time, keep the row between its neighbors without retaining its original time.
+    private func orderingDateForUndatedItem(at index: Int) -> Date {
+        let newer = index > 0 ? history[index - 1].timestamp : nil
+        let older = index + 1 < history.count ? history[index + 1].timestamp : nil
+        switch (newer, older) {
+        case let (upper?, lower?):
+            let gap = upper.timeIntervalSince(lower)
+            let middle = lower.addingTimeInterval(gap / 2)
+            let position = middle == history[index].timestamp ? lower.addingTimeInterval(gap / 3) : middle
+            // Tied legacy timestamps use the item ID to break ties.
+            return lower < position && position < upper ? position : history[index].timestamp
+        case let (upper?, nil):
+            let nearby = upper.addingTimeInterval(-1)
+            return nearby == history[index].timestamp ? upper.addingTimeInterval(-0.5) : nearby
+        case let (nil, lower?):
+            return max(Date(), lower.addingTimeInterval(0.001))
+        case (nil, nil):
+            return Date()
+        }
     }
 
     private func itemApplyingDetails(_ original: ClipItem, title: String?, categoryChanges: [UUID: Bool]) async throws -> ClipItem {

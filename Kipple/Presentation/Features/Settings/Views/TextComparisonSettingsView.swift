@@ -2,15 +2,29 @@ import AppKit
 import SwiftUI
 
 struct TextComparisonSettingsView: View {
+    @ObservedObject private var appSettings = AppSettings.shared
+
     var body: some View {
+        let sample = TextComparison(
+            clipboard: appSettings.localizedString("settings.compare.before"),
+            selection: appSettings.localizedString("settings.compare.after")
+        )
+        let activeDifference = sample.activeDifference(at: 0)
         SettingsGroup("Comparison Preview") {
-            HStack(spacing: 14) {
-                example("Comparison Clipboard", sample: "settings.compare.before", change: "settings.compare.removed",
-                        color: .red)
-                Divider()
-                example("Comparison Selection", sample: "settings.compare.after", change: "settings.compare.added",
-                        color: .green)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 16) {
+                    heading("Comparison Clipboard")
+                    heading("Comparison Selection")
+                }
+                ForEach(sample.rows.indices, id: \.self) { index in
+                    let row = sample.rows[index]
+                    HStack(alignment: .firstTextBaseline, spacing: 16) {
+                        sampleCell(row.left, activeDifference: activeDifference)
+                        sampleCell(row.right, activeDifference: activeDifference)
+                    }
+                }
             }
+            .padding(.vertical, 5)
         }
         SettingsGroup("Shortcuts") {
             ClipboardActionHotkeyRow(
@@ -20,29 +34,22 @@ struct TextComparisonSettingsView: View {
         }
     }
 
-    @ObservedObject private var appSettings = AppSettings.shared
+    private func heading(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
-    private func example(
-        _ title: LocalizedStringKey,
-        sample: String,
-        change: String,
-        color: Color
-    ) -> some View {
-        var text = AttributedString(appSettings.localizedString(sample))
-        if let range = text.range(of: appSettings.localizedString(change)) {
-            text[range].backgroundColor = color.opacity(0.22)
-            if change == "settings.compare.removed" {
-                text[range].strikethroughStyle = .single
+    private func sampleCell(_ line: TextComparison.Line?, activeDifference: Int?) -> some View {
+        Group {
+            if let line {
+                ComparisonLineText(line: line, activeDifference: activeDifference)
             } else {
-                text[range].underlineStyle = .single
+                Color.clear.frame(height: 1)
             }
         }
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(text)
-        }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 5)
     }
 }
 

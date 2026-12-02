@@ -17,7 +17,7 @@ struct MCPHistoryMutation {
             if let previous = history.first(where: { $0.content == item.content }) {
                 item.id = previous.id
                 item.userCategoryId = previous.userCategoryId
-                item.metadata = (item.metadata ?? ClipMetadata()).inheritingDetails(from: previous.metadata)
+                item.inheritDetails(from: previous)
             }
             if let duplicate = byContent[item.content] {
                 guard duplicate.metadata == item.metadata else { throw MCPFailure.invalidInput }
