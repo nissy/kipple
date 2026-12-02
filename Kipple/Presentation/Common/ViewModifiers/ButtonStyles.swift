@@ -36,7 +36,7 @@ enum KippleButtonMetrics {
 
 enum KippleButtonAppearance {
     static let activeForeground = Color.white
-    static let inactiveForeground = Color.secondary
+    static let inactiveForeground = Color(nsColor: .labelColor).opacity(0.8)
     static let disabledForeground = Color.secondary.opacity(0.62)
     static let disabledOpacity = 0.45
     static let pressedOpacity = 0.78

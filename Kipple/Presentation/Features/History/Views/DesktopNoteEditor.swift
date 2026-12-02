@@ -38,7 +38,7 @@ final class DesktopNoteEditor: NSObject {
     init(title: String?, text: String, onCancel: @escaping () -> Void, onSave: @escaping () -> Void) {
         let editor = SimpleLineNumberView(
             text: .constant(text), font: FontManager.shared.editorFont, isEditable: true,
-            onDoubleClick: nil, onEscape: nil, textColor: .textColor, onScrollChange: nil
+            onDoubleClick: nil, onEscape: nil, onScrollChange: nil
         )
         let coordinator = editor.makeCoordinator()
         let (scroll, textView) = editor.makeEditor(using: coordinator)

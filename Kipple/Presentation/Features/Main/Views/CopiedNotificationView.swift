@@ -46,7 +46,7 @@ struct CopiedNotificationView: View {
             }
         }
         
-        var backgroundColor: Color {
+        var iconColor: Color {
             switch self {
             case .copied, .trimmed:
                 return Color(NSColor.controlAccentColor)
@@ -64,19 +64,18 @@ struct CopiedNotificationView: View {
                 HStack(spacing: 4) {
                     Image(systemName: notificationType.icon)
                         .font(MainViewMetrics.Notification.iconFont)
+                        .foregroundStyle(notificationType.iconColor)
                     Text(notificationType.text)
                         .font(MainViewMetrics.Notification.textFont)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: 320, alignment: .leading)
                 }
-                .foregroundColor(.white)
+                .foregroundStyle(.primary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(
-                    Capsule()
-                        .fill(notificationType.backgroundColor)
-                )
+                .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor)))
             }
         }
         .padding(.top, 8)

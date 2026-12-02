@@ -158,7 +158,6 @@ struct ClipDetailsView: View {
                     isEditable: !isSaving,
                     onDoubleClick: nil,
                     onEscape: cancel,
-                    textColor: .textColor,
                     rulerBackgroundColor: rulerFill,
                     onScrollChange: nil
                 )

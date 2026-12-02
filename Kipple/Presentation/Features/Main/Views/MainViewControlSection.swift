@@ -334,7 +334,7 @@ struct MainViewControlSection: View {
     }
 
     private var disabledEditorControlForeground: Color {
-        Color.secondary.opacity(0.46)
+        .secondary
     }
 
     private var disabledEditorControlBorder: Color {

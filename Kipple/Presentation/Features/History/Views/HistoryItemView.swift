@@ -244,13 +244,13 @@ struct HistoryItemView: View {
     }
 
     private var backgroundView: some View {
-        let baseFill: AnyShapeStyle
+        let baseFill: Color
         if isSelected {
-            baseFill = AnyShapeStyle(Color.primary.opacity(0.05))
+            baseFill = .accentColor.opacity(0.22)
         } else if isQueuePreviewed {
-            baseFill = AnyShapeStyle(Color.primary.opacity(0.035))
+            baseFill = .accentColor.opacity(0.14)
         } else {
-            baseFill = AnyShapeStyle(Color.primary.opacity(isHoverActive ? 0.04 : 0.018))
+            baseFill = .primary.opacity(isHoverActive ? 0.08 : 0.018)
         }
 
         return RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -274,7 +274,7 @@ struct HistoryItemView: View {
             .font(historyFont)
             .lineLimit(1)
             .truncationMode(.tail)
-            .foregroundColor(isLinkActive ? linkColor : MainViewMetrics.TextColor.primary)
+            .foregroundStyle(isLinkActive ? linkColor : Color(nsColor: .labelColor))
             .padding(.vertical, 3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())

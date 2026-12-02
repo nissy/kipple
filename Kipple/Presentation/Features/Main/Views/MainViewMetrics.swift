@@ -11,11 +11,6 @@ enum MainViewMetrics {
     static let contentHorizontalInset: CGFloat = 16
     static let toolbarItemSpacing: CGFloat = 8
 
-    enum TextColor {
-        static let primary = Color(.sRGB, red: 0.2, green: 0.2, blue: 0.2, opacity: 1)
-        static let primaryNSColor = NSColor(calibratedWhite: 0.2, alpha: 1)
-    }
-
     enum TitleBar {
         static let buttonSize: CGFloat = KippleButtonMetrics.toolbarSize
         static let iconFont: Font = .system(size: 12, weight: .medium)

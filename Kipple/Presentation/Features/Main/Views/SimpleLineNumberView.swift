@@ -15,7 +15,6 @@ struct SimpleLineNumberView: NSViewRepresentable {
     let isEditable: Bool
     let onDoubleClick: (() -> Void)?
     let onEscape: (() -> Void)?
-    var textColor: NSColor = MainViewMetrics.TextColor.primaryNSColor
     var rulerBackgroundColor: NSColor = .clear
     let onScrollChange: ((CGFloat) -> Void)?
     
@@ -25,20 +24,6 @@ struct SimpleLineNumberView: NSViewRepresentable {
         Coordinator(parent: self)
     }
 
-    private var editorBackgroundColor: NSColor {
-        isEditable
-            ? NSColor.textBackgroundColor.withAlphaComponent(0.12)
-            : displayModeBackgroundColor
-    }
-
-    private var displayModeBackgroundColor: NSColor {
-        NSColor(calibratedWhite: 1.0, alpha: 0.08)
-    }
-
-    private var editorTextColor: NSColor {
-        isEditable ? textColor : textColor.withAlphaComponent(0.58)
-    }
-    
     func makeNSView(context: Context) -> NSScrollView {
         makeEditor(using: context.coordinator).scrollView
     }
@@ -174,7 +159,7 @@ struct SimpleLineNumberView: NSViewRepresentable {
             let fullRange = NSRange(location: 0, length: attributedString.length)
             attributedString.addAttribute(.font, value: font, range: fullRange)
             attributedString.addAttribute(.paragraphStyle, value: paragraphStyle, range: fullRange)
-            attributedString.addAttribute(.foregroundColor, value: editorTextColor, range: fullRange)
+            attributedString.addAttribute(.foregroundColor, value: NSColor.textColor, range: fullRange)
             textView.textStorage?.setAttributedString(attributedString)
         }
         
@@ -182,7 +167,7 @@ struct SimpleLineNumberView: NSViewRepresentable {
         textView.typingAttributes = [
             .font: font,
             .paragraphStyle: paragraphStyle,
-            .foregroundColor: editorTextColor
+            .foregroundColor: NSColor.textColor
         ]
         
         // テキストコンテナの最小サイズを維持
@@ -206,9 +191,7 @@ struct SimpleLineNumberView: NSViewRepresentable {
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextCompletionEnabled = false
         textView.smartInsertDeleteEnabled = false
-        textView.backgroundColor = editorBackgroundColor
-        textView.textColor = editorTextColor
-        textView.drawsBackground = false
+        textView.textColor = .textColor
         
         // CotEditorから学んだ重要な設定
         textView.layoutManager?.usesFontLeading = false
@@ -266,7 +249,7 @@ struct SimpleLineNumberView: NSViewRepresentable {
     }
 
     private func applyEditorTextColor(to textView: NSTextView) {
-        let textColor = editorTextColor
+        let textColor = NSColor.textColor
         textView.textColor = textColor
         textView.typingAttributes[.foregroundColor] = textColor
 
@@ -290,7 +273,7 @@ struct SimpleLineNumberView: NSViewRepresentable {
         textView.typingAttributes = [
             .font: font,
             .paragraphStyle: paragraphStyle,
-            .foregroundColor: editorTextColor
+            .foregroundColor: NSColor.textColor
         ]
         
         // 既存のテキストへの適用は削除（makeNSViewで属性付き文字列として設定するため）

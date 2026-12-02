@@ -201,6 +201,7 @@ extension MainView {
 
     var body: some View {
         mainContent
+            .background(Color(nsColor: .windowBackgroundColor).opacity(0.45))
             .environment(\.locale, appSettings.appLocale)
     }
     

@@ -192,34 +192,12 @@ enum SettingsSection: Hashable {
     }
 }
 
-private struct GlassView: NSViewRepresentable {
-    let material: NSVisualEffectView.Material
-    let isActive: Bool
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = material
-        view.blendingMode = .withinWindow
-        view.state = isActive ? .active : .inactive
-        view.isEmphasized = true
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = material
-        nsView.blendingMode = .withinWindow
-        nsView.state = isActive ? .active : .inactive
-        nsView.isEmphasized = true
-    }
-}
-
 // MARK: - Add Fallback Font Sheet
 struct AddFallbackFontSheet: View {
     @Binding var selectedFont: String
     let availableFonts: [String]
     let onAdd: () -> Void
     let onCancel: () -> Void
-    @Environment(\.controlActiveState) private var controlActiveState
     
     var body: some View {
         VStack(spacing: 14) {
@@ -284,27 +262,6 @@ struct AddFallbackFontSheet: View {
         }
         .padding(20)
         .frame(width: 360, height: 220)
-        .background(
-            ZStack {
-                GlassView(
-                    material: controlActiveState == .inactive ? .underWindowBackground : .menu,
-                    isActive: controlActiveState != .inactive
-                )
-                .allowsHitTesting(false)
-                LinearGradient(
-                    colors: [
-                        Color.white.opacity(controlActiveState == .inactive ? 0.64 : 0.82),
-                        Color.white.opacity(controlActiveState == .inactive ? 0.56 : 0.74)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .allowsHitTesting(false)
-                Color.accentColor
-                    .opacity(controlActiveState == .inactive ? 0.02 : 0.05)
-                    .allowsHitTesting(false)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        )
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }

@@ -89,15 +89,7 @@ struct MainViewEditorSection: View {
     }
 
     private var statusColor: Color {
-        if isEditing {
-            return Color(NSColor.systemRed)
-        }
-
-        if isTextEditable {
-            return .accentColor
-        }
-
-        return .secondary
+        isTextEditable ? Color(nsColor: .systemRed) : Color(nsColor: .labelColor)
     }
 
     private var editorFieldFillColor: Color {
@@ -120,7 +112,7 @@ struct MainViewEditorSection: View {
         Button(action: onClear) {
             Image(systemName: "xmark.circle.fill")
                 .font(MainViewMetrics.BottomBar.clearIconFont)
-                .foregroundColor(.secondary.opacity(0.6))
+                .foregroundStyle(.secondary)
                 .scaleEffect(hoveredClearButton ? 1.1 : 1.0)
         }
         .buttonStyle(PlainButtonStyle())

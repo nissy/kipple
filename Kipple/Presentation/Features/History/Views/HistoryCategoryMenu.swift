@@ -57,7 +57,7 @@ struct HistoryCategoryMenu: View {
             }
         }
         .buttonStyle(.plain)
-        .foregroundStyle(isSelected ? .primary : .secondary)
+        .foregroundStyle(isSelected ? Color.primary : KippleButtonAppearance.inactiveForeground)
         .accessibilityLabel(Text("Edit categories"))
         .accessibilityValue(Text(verbatim: categoryNames(categories)))
         .help(categoryNames(categories))
