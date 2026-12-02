@@ -54,10 +54,10 @@ final class SettingsViewModel: ObservableObject {
     }
 
     enum Tab: String, CaseIterable, Hashable {
-        case clipboard, paste, capture, comparison, desktopNotes, editor, ai, general, permission, about
+        case clipboard, paste, capture, comparison, desktopNotes, editor, ai, general, fonts, permission, about
 
         static let features: [Self] = [.clipboard, .paste, .capture, .comparison, .desktopNotes, .editor, .ai]
-        static let environment: [Self] = [.general, .permission, .about]
+        static let environment: [Self] = [.general, .fonts, .permission, .about]
 
         var titleKey: String {
             switch self {
@@ -68,7 +68,8 @@ final class SettingsViewModel: ObservableObject {
             case .desktopNotes: "Desktop Notes"
             case .editor: "Live Editor"
             case .ai: "AI Integration"
-            case .general: "Startup, Display & Updates"
+            case .general: "General"
+            case .fonts: "Fonts"
             case .permission: "Permissions"
             case .about: "About Kipple"
             }
@@ -84,6 +85,7 @@ final class SettingsViewModel: ObservableObject {
             case .editor: "square.and.pencil"
             case .ai: "sparkles"
             case .general: "gearshape"
+            case .fonts: "textformat"
             case .permission: "lock.shield"
             case .about: "info.circle"
             }
@@ -98,7 +100,7 @@ final class SettingsViewModel: ObservableObject {
             case .desktopNotes: "settings.notes.intro"
             case .editor: "settings.editor.intro"
             case .ai: "settings.ai.intro"
-            case .general, .permission, .about: nil
+            case .general, .fonts, .permission, .about: nil
             }
         }
     }

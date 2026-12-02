@@ -2,16 +2,25 @@ import SwiftUI
 
 struct SettingsGroup<Content: View>: View {
     let title: LocalizedStringKey
+    let description: LocalizedStringKey?
     @ViewBuilder var content: () -> Content
 
-    init(_ title: LocalizedStringKey, @ViewBuilder content: @escaping () -> Content) {
+    init(
+        _ title: LocalizedStringKey,
+        description: LocalizedStringKey? = nil,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
         self.title = title
+        self.description = description
         self.content = content
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            if let description {
+                Text(description).font(.callout).foregroundStyle(.secondary)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 Group(subviews: content()) { rows in
                     ForEach(rows) { row in

@@ -10,8 +10,8 @@ import AppKit
 
 struct DataSettingsView: View {
     @AppStorage("maxHistoryItems") private var maxHistoryItems = 300
-    @ObservedObject private var fontManager = FontManager.shared
     let onOpenPaste: () -> Void
+    let onOpenDisplayFont: () -> Void
     @State private var showClearHistoryAlert = false
     @State private var showClearSuccessAlert = false
     @State private var showClearErrorAlert = false
@@ -22,8 +22,13 @@ struct DataSettingsView: View {
     private let clipboardService: any ClipboardServiceProtocol
 
     @MainActor
-    init(clipboardService: (any ClipboardServiceProtocol)? = nil, onOpenPaste: @escaping () -> Void) {
+    init(
+        clipboardService: (any ClipboardServiceProtocol)? = nil,
+        onOpenPaste: @escaping () -> Void,
+        onOpenDisplayFont: @escaping () -> Void
+    ) {
         self.onOpenPaste = onOpenPaste
+        self.onOpenDisplayFont = onOpenDisplayFont
         if let service = clipboardService {
             self.clipboardService = service
         } else {
@@ -48,7 +53,7 @@ struct DataSettingsView: View {
                         .disabled(isClearingHistory)
                 }
             }
-            SettingsGroup("Display") { FontSettingsRows(settings: $fontManager.historySettings) }
+            SettingsLink(title: "Change display font", action: onOpenDisplayFont)
             SettingsLink(title: "Configure pasting when selecting history", action: onOpenPaste)
         }
         .alert("Clear Clipboard History?", isPresented: $showClearHistoryAlert) {

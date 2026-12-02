@@ -94,7 +94,11 @@ struct SettingsView: View {
     private var tabContent: some View {
         switch viewModel.selectedTab {
         case .clipboard:
-            DataSettingsView { navigate(to: .historyPaste) }
+            DataSettingsView {
+                navigate(to: .historyPaste)
+            } onOpenDisplayFont: {
+                navigate(to: .displayFont)
+            }
         case .paste:
             PasteSettingsView { navigate(to: .accessibility) }
         case .capture:
@@ -104,11 +108,13 @@ struct SettingsView: View {
         case .desktopNotes:
             DesktopNoteSettingsView { navigate(to: .editorShortcuts) }
         case .editor:
-            EditorSettingsView()
+            EditorSettingsView { navigate(to: .editingFont) }
         case .ai:
             MCPSettingsView(integration: mcpIntegration)
         case .general:
             GeneralSettingsView()
+        case .fonts:
+            FontSettingsView()
         case .permission:
             PermissionsSettingsView()
         case .about:
@@ -181,12 +187,13 @@ struct SettingsView: View {
 }
 
 enum SettingsSection: Hashable {
-    case historyPaste, editorShortcuts, screenRecording, accessibility
+    case historyPaste, editorShortcuts, displayFont, editingFont, screenRecording, accessibility
 
     var tab: SettingsViewModel.Tab {
         switch self {
         case .historyPaste: .paste
         case .editorShortcuts: .editor
+        case .displayFont, .editingFont: .fonts
         case .screenRecording, .accessibility: .permission
         }
     }

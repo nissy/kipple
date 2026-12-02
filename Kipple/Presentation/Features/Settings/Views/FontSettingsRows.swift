@@ -1,24 +1,37 @@
 import SwiftUI
 
-struct FontSettingsRows: View {
+struct FontSettingsView: View {
+    @ObservedObject private var fontManager = FontManager.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
+            fontSection("History and note display", description: "settings.font.display.help",
+                        settings: $fontManager.historySettings)
+                .id(SettingsSection.displayFont)
+            fontSection("Text editing", description: "settings.font.editing.help",
+                        settings: $fontManager.editorSettings)
+                .id(SettingsSection.editingFont)
+        }
+    }
+
+    private func fontSection(
+        _ title: LocalizedStringKey,
+        description: LocalizedStringKey,
+        settings: Binding<FontSettings>
+    ) -> some View {
+        SettingsGroup(title, description: description) {
+            FontSettingsRows(settings: settings)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(title))
+    }
+}
+
+private struct FontSettingsRows: View {
     @Binding var settings: FontSettings
     
     var body: some View {
         Group {
-            SettingsRow(label: "Font") {
-                SearchableFontPicker(selectedFont: $settings.primaryFontName)
-                    .frame(width: 200)
-            }
-            
-            SettingsRow(label: "Fallback font", description: "settings.font.fallback.help") {
-                VStack(alignment: .leading) {
-                    ForEach(0..<max(1, settings.fallbackFontNames.count), id: \.self) { index in
-                        SearchableFontPicker(selectedFont: fallbackFont(at: index), includeNone: true)
-                    }
-                }
-                .frame(width: 200)
-            }
-            
             SettingsRow(label: "Font size") {
                 HStack {
                     TextField("", value: $settings.primaryFontSize, formatter: makeFontSizeFormatter())
@@ -32,6 +45,20 @@ struct FontSettingsRows: View {
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
                 }
+            }
+
+            SettingsRow(label: "Font") {
+                SearchableFontPicker(selectedFont: $settings.primaryFontName)
+                    .frame(width: 200)
+            }
+
+            SettingsRow(label: "Fallback font", description: "settings.font.fallback.help") {
+                VStack(alignment: .leading) {
+                    ForEach(0..<max(1, settings.fallbackFontNames.count), id: \.self) { index in
+                        SearchableFontPicker(selectedFont: fallbackFont(at: index), includeNone: true)
+                    }
+                }
+                .frame(width: 200)
             }
         }
     }

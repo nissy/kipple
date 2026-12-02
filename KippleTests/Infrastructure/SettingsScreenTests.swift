@@ -24,7 +24,7 @@ final class SettingsScreenTests: XCTestCase {
         let pages: [(SettingsViewModel.Tab, String)] = [
             (.clipboard, "履歴の管理"), (.paste, "履歴からの貼り付け"), (.capture, "画面収録の権限"),
             (.comparison, "作業は午後に開始します。"), (.desktopNotes, "付箋の作成"), (.editor, "編集したテキストを履歴に保存する"),
-            (.ai, "接続先"), (.general, "起動"), (.permission, "クリップボードへのアクセス"),
+            (.ai, "接続先"), (.general, "起動"), (.fonts, "履歴・付箋の表示"), (.permission, "クリップボードへのアクセス"),
             (.about, "コピー履歴は、このMacだけに保存されます。")
         ]
         XCTAssertEqual(pages.map(\.0), SettingsViewModel.Tab.allCases)
@@ -365,23 +365,20 @@ extension SettingsScreenTests {
         manager.historySettings = .default
         manager.editorSettings = .default
         let model = SettingsViewModel()
-        let host = SettingsHostingController(rootView: SettingsView(viewModel: model))
-        let window = NSWindow(contentViewController: host)
-        window.isReleasedWhenClosed = false
-        window.setContentSize(SettingsLayoutMetrics.preferredSize)
-        window.makeKeyAndOrderFront(nil)
+        let window = fontSettingsWindow(model, size: SettingsLayoutMetrics.minimumSize)
         defer { window.close() }
-        activateAccessibilityTree()
 
         let family = "ヒラギノ角ゴシック"
         let font = try XCTUnwrap(FontManager.availableFontFamilies().first { $0.familyName == "Hiragino Sans" })
         for (tab, initial) in [(SettingsViewModel.Tab.clipboard, "システム"), (.editor, "なし")] {
             model.selectedTab = tab
+            let section = try openLinkedFontSection(from: tab, in: window)
+            XCTAssertEqual(model.selectedTab, .fonts)
             let selected: () -> String? = {
                 tab == .clipboard ? FontManager.loadHistoryFontSettings().primaryFontName
                     : FontManager.loadEditorFontSettings().fallbackFontNames.first
             }
-            let search = try openFontList(initial, in: window)
+            let search = try openFontList(initial, in: window, section: section)
             let list = try XCTUnwrap(search.window)
             XCTAssertTrue(list.makeFirstResponder(search))
             let editor = try XCTUnwrap(search.currentEditor())
@@ -393,8 +390,10 @@ extension SettingsScreenTests {
             XCTAssertFalse(descendants(of: list).contains { $0.accessibilityLabel?() == initial })
             XCTAssertEqual(row.accessibilityPerformPress?(), true)
             XCTAssertEqual(selected(), font.fontName)
+            let other = tab == .clipboard ? FontManager.loadEditorFontSettings() : FontManager.loadHistoryFontSettings()
+            XCTAssertEqual(other, .default)
 
-            let reopened = try openFontList(family, in: window)
+            let reopened = try openFontList(family, in: window, section: section)
             XCTAssertEqual(reopened.stringValue, "")
             let reset = try find(initial, in: try XCTUnwrap(reopened.window), role: .button)
             XCTAssertEqual(reset.accessibilityPerformPress?(), true)
@@ -413,17 +412,13 @@ extension SettingsScreenTests {
             primaryFontName: "System", primaryFontSize: 13, fallbackFontNames: ["Menlo-Regular", "Helvetica"]
         )
         let model = SettingsViewModel()
-        model.selectedTab = .editor
-        let host = SettingsHostingController(rootView: SettingsView(viewModel: model))
-        let window = NSWindow(contentViewController: host)
-        window.isReleasedWhenClosed = false
-        window.setContentSize(SettingsLayoutMetrics.preferredSize)
-        window.makeKeyAndOrderFront(nil)
+        model.selectedTab = .fonts
+        let window = fontSettingsWindow(model, size: SettingsLayoutMetrics.preferredSize)
         defer { window.close() }
-        activateAccessibilityTree()
 
-        _ = try find("Helvetica", in: window, role: .button)
-        let field = try openFontList("Menlo", in: window)
+        let section = try find("テキストの編集", in: window, role: .group)
+        _ = try find("Helvetica", in: window, role: .button, within: section)
+        let field = try openFontList("Menlo", in: window, section: section)
         let list = try XCTUnwrap(field.window)
         XCTAssertTrue(list.makeFirstResponder(field))
         let editor = try XCTUnwrap(field.currentEditor())
@@ -432,18 +427,38 @@ extension SettingsScreenTests {
         XCTAssertEqual(replacement.accessibilityPerformPress?(), true)
         XCTAssertEqual(FontManager.loadEditorFontSettings().fallbackFontNames, ["Monaco", "Helvetica"])
 
-        let reopened = try openFontList("Monaco", in: window)
+        let reopened = try openFontList("Monaco", in: window, section: section)
         let clear = try find("なし", in: try XCTUnwrap(reopened.window), role: .button)
         XCTAssertEqual(clear.accessibilityPerformPress?(), true)
         XCTAssertEqual(FontManager.loadEditorFontSettings().fallbackFontNames, ["Helvetica"])
     }
 
-    private func openFontList(_ label: String, in window: NSWindow) throws -> NSTextField {
+    private func fontSettingsWindow(_ model: SettingsViewModel, size: NSSize) -> NSWindow {
+        let window = NSWindow(contentViewController: SettingsHostingController(rootView: SettingsView(viewModel: model)))
+        window.isReleasedWhenClosed = false
+        window.setContentSize(size)
+        window.makeKeyAndOrderFront(nil)
+        activateAccessibilityTree()
+        return window
+    }
+
+    private func openLinkedFontSection(from tab: SettingsViewModel.Tab, in window: NSWindow) throws -> AnyObject {
+        let link = tab == .clipboard ? "表示用フォントを変更" : "編集用フォントを変更"
+        let title = tab == .clipboard ? "履歴・付箋の表示" : "テキストの編集"
+        let button = try find(link, in: window)
+        XCTAssertEqual(button.accessibilityPerformPress?(), true)
+        let section = try find(title, in: window, role: .group)
+        let frame = try XCTUnwrap(section.accessibilityFrame?())
+        XCTAssertTrue(window.convertToScreen(window.contentLayoutRect).contains(frame))
+        return section
+    }
+
+    private func openFontList(_ label: String, in window: NSWindow, section: AnyObject) throws -> NSTextField {
         func searchField(in view: NSView) -> NSTextField? {
             if let field = view as? NSTextField, field.placeholderString == "フォントを検索…" { return field }
             return view.subviews.lazy.compactMap { searchField(in: $0) }.first
         }
-        let picker = try find(label, in: window, role: .button)
+        let picker = try find(label, in: window, role: .button, within: section)
         XCTAssertEqual(picker.accessibilityPerformPress?(), true)
         let deadline = ContinuousClock.now + .seconds(5)
         repeat {
@@ -469,13 +484,13 @@ extension XCTestCase {
         }
     }
 
-    func find(_ text: String, in window: NSWindow, role: NSAccessibility.Role? = nil) throws -> AnyObject {
+    func find(_ text: String, in window: NSWindow, role: NSAccessibility.Role? = nil, within root: AnyObject? = nil) throws -> AnyObject {
         let deadline = ContinuousClock.now + .seconds(5)
         var labels: [String] = []
         repeat {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
             window.contentView?.layoutSubtreeIfNeeded()
-            let nodes = descendants(of: window)
+            let nodes = descendants(of: root ?? window)
             labels = nodes.flatMap { [$0.accessibilityLabel?(), value(of: $0)].compactMap { $0 } }
             if let node = nodes.first(where: {
                 (role == nil || $0.accessibilityRole?() == role)

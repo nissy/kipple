@@ -114,6 +114,13 @@
 "External Source" = "External Source";
 "English" = "English";
 "Font" = "Font";
+"Fonts" = "Fonts";
+"History and note display" = "History and note display";
+"Text editing" = "Text editing";
+"settings.font.display.help" = "Used for the history list, search field, text previews, and the text shown on desktop notes.";
+"settings.font.editing.help" = "Used in the Live Editor and when editing the text of a history item or desktop note.";
+"Change display font" = "Change display font";
+"Change editing font" = "Change editing font";
 "Position" = "Position";
 "Hotkey" = "Hotkey";
 "Allow Screen & System Audio Recording to configure the text capture shortcut." = "Allow Screen & System Audio Recording to configure the text capture shortcut.";
@@ -628,7 +635,6 @@
 /* Settings */
 "Copy History" = "Copy History";
 "Text Comparison" = "Text Comparison";
-"Startup, Display & Updates" = "Startup, Display & Updates";
 "Permissions" = "Permissions";
 "Features" = "Features";
 "App Environment" = "App Environment";

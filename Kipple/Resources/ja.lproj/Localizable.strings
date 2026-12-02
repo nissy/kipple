@@ -114,6 +114,13 @@
 "External Source" = "外部アプリ";
 "English" = "英語";
 "Font" = "フォント";
+"Fonts" = "フォント";
+"History and note display" = "履歴・付箋の表示";
+"Text editing" = "テキストの編集";
+"settings.font.display.help" = "コピー履歴の一覧・検索欄・プレビューと、デスクトップ付箋の本文表示に使います。";
+"settings.font.editing.help" = "ライブエディタ、履歴項目の本文編集、デスクトップ付箋の編集中に使います。";
+"Change display font" = "表示用フォントを変更";
+"Change editing font" = "編集用フォントを変更";
 "Position" = "位置";
 "Hotkey" = "ホットキー";
 "Allow Screen & System Audio Recording to configure the text capture shortcut." = "「画面収録とシステムオーディオ録音」を許可すると、画面テキストキャプチャのショートカットを設定できます。";
@@ -628,7 +635,6 @@
 /* Settings */
 "Copy History" = "コピー履歴";
 "Text Comparison" = "テキスト比較";
-"Startup, Display & Updates" = "起動・表示・更新";
 "Permissions" = "権限";
 "Features" = "機能";
 "App Environment" = "アプリ環境";

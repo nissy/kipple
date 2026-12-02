@@ -10,7 +10,7 @@ import AppKit
 
 struct EditorSettingsView: View {
     @ObservedObject private var appSettings = AppSettings.shared
-    @ObservedObject private var fontManager = FontManager.shared
+    let onOpenEditingFont: () -> Void
     @State private var tempCopyKeyCode: UInt16 = 0
     @State private var tempCopyModifierFlags: NSEvent.ModifierFlags = []
     @State private var tempClearKeyCode: UInt16 = 0
@@ -41,8 +41,8 @@ struct EditorSettingsView: View {
             Text("settings.editor.keys.help").font(.caption).foregroundStyle(.secondary)
             SettingsGroup("Display") {
                 positionRow
-                FontSettingsRows(settings: $fontManager.editorSettings)
             }
+            SettingsLink(title: "Change editing font", action: onOpenEditingFont)
         }
         .onAppear(perform: loadShortcuts)
     }
