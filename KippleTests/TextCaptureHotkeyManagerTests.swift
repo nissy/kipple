@@ -81,6 +81,25 @@ final class TextCaptureHotkeyManagerTests: XCTestCase {
         )
     }
 
+    func testCaptureKeepsModifiedAWhenAnotherGlobalShortcutIsRequested() throws {
+        let history = SimplifiedHotkeyManager.shared
+        let previous = history.getHotkey()
+        let wasEnabled = history.getEnabled()
+        defer {
+            history.setHotkey(keyCode: previous.keyCode, modifiers: previous.modifiers)
+            history.setEnabled(wasEnabled)
+        }
+        history.setHotkey(keyCode: 40, modifiers: [.control, .option])
+        history.setEnabled(true)
+        XCTAssertTrue(manager.applyHotKey(keyCode: 0, modifiers: [.control, .shift]))
+        XCTAssertFalse(manager.applyHotKey(keyCode: 40, modifiers: [.control, .option]))
+        XCTAssertEqual(manager.currentHotkey?.keyCode, 0)
+        let triggered = expectation(description: "The retained A shortcut triggers screen capture")
+        manager.onHotkeyTriggered = { triggered.fulfill() }
+        manager.handleTestEvent(keyCode: 0, modifiers: [.control, .shift])
+        wait(for: [triggered], timeout: 1)
+    }
+
     func testCurrentHotkeyReflectsAppliedCombination() throws {
         XCTAssertTrue(manager.applyHotKey(keyCode: 17, modifiers: [.command, .shift]))
         let current = manager.currentHotkey

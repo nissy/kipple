@@ -123,7 +123,7 @@ extension MenuBarApp {
         let allModifiers = NSEvent.ModifierFlags(rawValue: modifierFlagsRawValue)
         let resolvedModifiers = allModifiers.intersection([.command, .control, .option, .shift])
 
-        if enabled, keyCode != 0, !resolvedModifiers.isEmpty {
+        if enabled, !resolvedModifiers.isEmpty {
             guard manager.applyHotKey(keyCode: keyCode, modifiers: resolvedModifiers) else { return }
             return
         }

@@ -8,129 +8,37 @@
 import SwiftUI
 import Carbon
 
-struct HotkeyRecorderView: NSViewRepresentable {
-    @Environment(\.isEnabled) private var isEnabled
-    @Binding var keyCode: Int
-    @Binding var modifierFlags: Int
-    let placeholder: String
-    
-    func makeNSView(context: Context) -> NSTextField {
-        let textField = NSTextField()
-        textField.placeholderString = placeholder
-        textField.alignment = .center
-        textField.isEditable = false
-        textField.isSelectable = false
-        textField.focusRingType = .none
-        textField.delegate = context.coordinator
-        
-        updateTextField(textField)
-        
-        return textField
-    }
-    
-    func updateNSView(_ nsView: NSTextField, context: Context) {
-        updateTextField(nsView)
-    }
-    
-    private func updateTextField(_ textField: NSTextField) {
-        textField.isEnabled = isEnabled
-        let modifierFlagsValue = NSEvent.ModifierFlags(rawValue: UInt(modifierFlags))
-        
-        if keyCode == 0 && modifierFlagsValue.isEmpty {
-            textField.stringValue = ""
-            textField.placeholderString = placeholder
-            return
-        }
-        
-        var keys: [String] = []
-        
-        if modifierFlagsValue.contains(.control) { keys.append("⌃") }
-        if modifierFlagsValue.contains(.option) { keys.append("⌥") }
-        if modifierFlagsValue.contains(.shift) { keys.append("⇧") }
-        if modifierFlagsValue.contains(.command) { keys.append("⌘") }
-        
-        if let keyString = keyCodeToString(UInt16(keyCode)) {
-            keys.append(keyString)
-        }
-        
-        textField.stringValue = keys.joined()
-    }
-    
-    func makeCoordinator() -> Coordinator {
-        Coordinator(self)
-    }
-    
-    class Coordinator: NSObject, NSTextFieldDelegate {
-        let parent: HotkeyRecorderView
-        
-        init(_ parent: HotkeyRecorderView) {
-            self.parent = parent
-            super.init()
-        }
-        
-        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-            return true // Prevent default behavior
-        }
-    }
-    
-    private func keyCodeToString(_ keyCode: UInt16) -> String? {
-        let keyMap: [UInt16: String] = [
-            0: "A", 1: "S", 2: "D", 3: "F", 4: "H", 5: "G", 6: "Z", 7: "X",
-            8: "C", 9: "V", 11: "B", 12: "Q", 13: "W", 14: "E", 15: "R",
-            16: "Y", 17: "T", 18: "1", 19: "2", 20: "3", 21: "4", 22: "6",
-            23: "5", 24: "=", 25: "9", 26: "7", 27: "-", 28: "8", 29: "0",
-            30: "]", 31: "O", 32: "U", 33: "[", 34: "I", 35: "P", 37: "L",
-            38: "J", 39: "'", 40: "K", 41: ";", 42: "\\", 43: ",", 44: "/",
-            45: "N", 46: "M", 47: ".", 48: "⇥", 49: "Space", 50: "`",
-            51: "⌫", 53: "⎋", 117: "⌦", 123: "←", 124: "→", 125: "↓", 126: "↑"
-        ]
-        return keyMap[keyCode]
-    }
-}
-
 struct HotkeyRecorderField: View {
     @Environment(\.isEnabled) private var isEnabled
     @Binding var keyCode: UInt16
     @Binding var modifierFlags: NSEvent.ModifierFlags
-    var onCommit: ((UInt16, NSEvent.ModifierFlags) -> Void)?
+    var onUnmodifiedKey: (() -> Void)?
+    let onCommit: (UInt16, NSEvent.ModifierFlags) -> Void
     @State private var isRecording = false
     
     var body: some View {
-        let placeholder = AppSettings.shared.localizedString("None")
-
-        HStack(spacing: 8) {
-            HotkeyRecorderView(
-                keyCode: Binding<Int>(
-                    get: { Int(keyCode) },
-                    set: { keyCode = UInt16($0) }
-                ),
-                modifierFlags: Binding<Int>(
-                    get: { Int(modifierFlags.rawValue) },
-                    set: { modifierFlags = NSEvent.ModifierFlags(rawValue: UInt($0)) }
-                ),
-                placeholder: placeholder
-            )
-                .frame(width: 100, height: 28)
-                .background(isRecording ? Color.blue.opacity(0.1) : Color(NSColor.controlBackgroundColor))
-                .cornerRadius(4)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 4)
-                        .stroke(isRecording ? Color.blue : Color(NSColor.separatorColor), lineWidth: 1)
-                )
-                .onTapGesture {
-                    guard isEnabled else { return }
-                    isRecording = true
-                    NotificationCenter.default.post(
-                        name: NSNotification.Name("SuspendGlobalHotkeyCapture"),
-                        object: nil
-                    )
+        HStack(spacing: 6) {
+            Button {
+                isRecording = true
+                NotificationCenter.default.post(name: NSNotification.Name("SuspendGlobalHotkeyCapture"), object: nil)
+            } label: {
+                Group {
+                    if isRecording {
+                        Text("Press shortcut…")
+                    } else if shortcutText.isEmpty {
+                        Text("Not assigned")
+                    } else {
+                        Text(verbatim: shortcutText)
+                    }
                 }
-
+                .frame(minWidth: 106)
+            }
+            .help("Click the shortcut field to change it. Clear disables the shortcut.")
             Button("Clear") {
                 guard isEnabled else { return }
                 keyCode = 0
                 modifierFlags = .init()
-                onCommit?(0, [])
+                onCommit(0, [])
                 isRecording = false
                 NotificationCenter.default.post(
                     name: NSNotification.Name("ResumeGlobalHotkeyCapture"),
@@ -138,16 +46,18 @@ struct HotkeyRecorderField: View {
                 )
             }
             .buttonStyle(.borderless)
-            .font(.system(size: 12))
-            .foregroundColor(.secondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Color(NSColor.controlBackgroundColor))
-            .cornerRadius(4)
+            .font(.caption)
+            .disabled(shortcutText.isEmpty)
         }
-        .background(KeyEventHandler(
-            isRecording: $isRecording, keyCode: $keyCode, modifierFlags: $modifierFlags, onCommit: onCommit
-        ))
+        .background(KeyEventHandler(isRecording: $isRecording) { code, flags in
+            if flags.isEmpty, let onUnmodifiedKey {
+                onUnmodifiedKey()
+                return
+            }
+            keyCode = code
+            modifierFlags = flags
+            onCommit(code, flags)
+        })
         .onChange(of: isEnabled) { _, enabled in
             if !enabled { isRecording = false }
         }
@@ -169,14 +79,33 @@ struct HotkeyRecorderField: View {
             )
         }
     }
+
+    private var shortcutText: String {
+        guard keyCode != 0 || !modifierFlags.isEmpty else { return "" }
+        var text = ""
+        if modifierFlags.contains(.control) { text += "⌃" }
+        if modifierFlags.contains(.option) { text += "⌥" }
+        if modifierFlags.contains(.shift) { text += "⇧" }
+        if modifierFlags.contains(.command) { text += "⌘" }
+        return text + (Self.keyNames[keyCode] ?? "[\(keyCode)]")
+    }
+
+    private static let keyNames: [UInt16: String] = [
+        0: "A", 1: "S", 2: "D", 3: "F", 4: "H", 5: "G", 6: "Z", 7: "X",
+        8: "C", 9: "V", 11: "B", 12: "Q", 13: "W", 14: "E", 15: "R",
+        16: "Y", 17: "T", 18: "1", 19: "2", 20: "3", 21: "4", 22: "6",
+        23: "5", 24: "=", 25: "9", 26: "7", 27: "-", 28: "8", 29: "0",
+        30: "]", 31: "O", 32: "U", 33: "[", 34: "I", 35: "P", 37: "L",
+        38: "J", 39: "'", 40: "K", 41: ";", 42: "\\", 43: ",", 44: "/",
+        45: "N", 46: "M", 47: ".", 48: "⇥", 49: "Space", 50: "`",
+        51: "⌫", 53: "⎋", 117: "⌦", 123: "←", 124: "→", 125: "↓", 126: "↑"
+    ]
 }
 
 struct KeyEventHandler: NSViewRepresentable {
     @Environment(\.isEnabled) private var isEnabled
     @Binding var isRecording: Bool
-    @Binding var keyCode: UInt16
-    @Binding var modifierFlags: NSEvent.ModifierFlags
-    var onCommit: ((UInt16, NSEvent.ModifierFlags) -> Void)?
+    let onCommit: (UInt16, NSEvent.ModifierFlags) -> Void
     
     func makeNSView(context: Context) -> NSView {
         let view = KeyCaptureView()
@@ -187,9 +116,7 @@ struct KeyEventHandler: NSViewRepresentable {
     private func configure(_ view: KeyCaptureView) {
         view.onKeyDown = { event in
             if isEnabled && isRecording {
-                keyCode = event.keyCode
-                modifierFlags = event.modifierFlags.intersection([.command, .control, .option, .shift])
-                onCommit?(keyCode, modifierFlags)
+                onCommit(event.keyCode, event.modifierFlags.intersection([.command, .control, .option, .shift]))
                 isRecording = false
                 NotificationCenter.default.post(name: NSNotification.Name("ResumeGlobalHotkeyCapture"), object: nil)
                 return true

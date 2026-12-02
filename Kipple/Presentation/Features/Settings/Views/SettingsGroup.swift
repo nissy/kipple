@@ -1,72 +1,48 @@
-//
-//  SettingsGroup.swift
-//  Kipple
-//
-//  Created by Kipple on 2025/07/06.
-//
-
 import SwiftUI
 
 struct SettingsGroup<Content: View>: View {
     let title: LocalizedStringKey
-    let includeTopDivider: Bool
-    let content: () -> Content
-    let headerAccessory: AnyView?
-    let headerAccessoryAlignment: HeaderAccessoryAlignment
-    
-    init(
-        _ title: LocalizedStringKey,
-        includeTopDivider: Bool = true,
-        headerAccessory: AnyView? = nil,
-        headerAccessoryAlignment: HeaderAccessoryAlignment = .trailing,
-        @ViewBuilder content: @escaping () -> Content
-    ) {
+    @ViewBuilder var content: () -> Content
+
+    init(_ title: LocalizedStringKey, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
-        self.includeTopDivider = includeTopDivider
         self.content = content
-        self.headerAccessory = headerAccessory
-        self.headerAccessoryAlignment = headerAccessoryAlignment
     }
-    
+
     var body: some View {
-        VStack(alignment: .leading, spacing: SettingsLayoutMetrics.groupContainerSpacing) {
-            if includeTopDivider {
-                Divider()
-                    .padding(.bottom, SettingsLayoutMetrics.groupDividerBottomPadding)
-            }
-
-            HStack(alignment: .center, spacing: SettingsLayoutMetrics.groupHeaderSpacing) {
-                if headerAccessoryAlignment == .leading, let headerAccessory {
-                    headerAccessory
-                }
-
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.primary)
-                    .padding(.leading, 1)
-                Spacer(minLength: 0)
-
-                if headerAccessoryAlignment == .trailing, let headerAccessory {
-                    headerAccessory
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 0) {
+                Group(subviews: content()) { rows in
+                    ForEach(rows) { row in
+                        if row.id != rows.first?.id { Divider() }
+                        row
+                            .padding(.vertical, 7)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
-
-            VStack(alignment: .leading, spacing: SettingsLayoutMetrics.groupContentSpacing) {
-                content()
+            .padding(.horizontal, 13)
+            .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                    .allowsHitTesting(false)
             }
-            .padding(.leading, SettingsLayoutMetrics.groupContentIndent)
         }
-        .padding(
-            .top,
-            includeTopDivider
-                ? SettingsLayoutMetrics.groupTopPaddingWithDivider
-                : SettingsLayoutMetrics.groupTopPaddingWithoutDivider
-        )
-        .padding(.bottom, SettingsLayoutMetrics.groupBottomPadding)
     }
 }
 
-enum HeaderAccessoryAlignment {
-    case leading
-    case trailing
+struct SettingsLink: View {
+    let title: LocalizedStringKey
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Text(title)
+                Image(systemName: "chevron.right").font(.caption)
+            }
+        }
+        .buttonStyle(.link)
+    }
 }

@@ -28,7 +28,7 @@ final class SettingsToolbarControllerTests: XCTestCase {
         await drainMainQueue()
 
         contentView.onLayout = {
-            contentView.measuredSize = NSSize(width: 500, height: 650)
+            contentView.measuredSize = NSSize(width: 850, height: 650)
             viewModel.selectedTab = .editor
         }
         contentView.needsLayout = true
@@ -51,7 +51,7 @@ final class SettingsToolbarControllerTests: XCTestCase {
 
         viewModel.selectedTab = .editor
         viewModel.selectedTab = .clipboard
-        contentView.measuredSize = NSSize(width: 520, height: 680)
+        contentView.measuredSize = NSSize(width: 920, height: 680)
         XCTAssertTrue(window.contentSizeRequests.isEmpty)
 
         await drainMainQueue()
@@ -143,7 +143,7 @@ final class SettingsToolbarControllerTests: XCTestCase {
 
 @MainActor
 private final class LayoutObservingView: NSView {
-    var measuredSize = NSSize(width: 480, height: 500)
+    var measuredSize = NSSize(width: 900, height: 624)
     var onLayout: (() -> Void)?
     private var isInsideLayout = false
     private(set) var recursiveLayoutRequests = 0

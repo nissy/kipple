@@ -1,34 +1,27 @@
-//
-//  SimpleFontSettingsView.swift
-//  Kipple
-//
-//  Created by Kipple on 2025/07/01.
-//
-
 import SwiftUI
 
-struct SimpleFontSettingsView: View {
-    @ObservedObject var fontManager = FontManager.shared
+struct FontSettingsRows: View {
+    @Binding var settings: FontSettings
     
     var body: some View {
-        SettingsGroup("Editor Font", includeTopDivider: false) {
+        Group {
             SettingsRow(label: "Font") {
-                SearchableFontPicker(selectedFont: fontNameBinding)
+                SearchableFontPicker(selectedFont: $settings.primaryFontName)
                     .frame(width: 200)
             }
             
-            SettingsRow(label: "Fallback font") {
+            SettingsRow(label: "Fallback font", description: "settings.font.fallback.help") {
                 SearchableFontPicker(selectedFont: fallbackFontBinding, includeNone: true)
                     .frame(width: 200)
             }
             
             SettingsRow(label: "Font size") {
                 HStack {
-                    TextField("", value: fontSizeBinding, formatter: makeFontSizeFormatter())
+                    TextField("", value: $settings.primaryFontSize, formatter: makeFontSizeFormatter())
                         .kippleRoundedTextFieldStyle()
                         .frame(width: 50)
                     
-                    Stepper("", value: fontSizeBinding, in: 10...24, step: 1)
+                    Stepper("", value: $settings.primaryFontSize, in: 10...24, step: 1)
                         .labelsHidden()
                     
                     Text("pt")
@@ -41,25 +34,17 @@ struct SimpleFontSettingsView: View {
     
     // MARK: - Helper Properties
     
-    private var fontNameBinding: Binding<String> {
-        return $fontManager.editorSettings.primaryFontName
-    }
-    
     private var fallbackFontBinding: Binding<String> {
         return Binding(
-            get: { fontManager.editorSettings.fallbackFontNames.first ?? "" },
+            get: { settings.fallbackFontNames.first ?? "" },
             set: { newValue in
                 if newValue.isEmpty {
-                    fontManager.editorSettings.fallbackFontNames = []
+                    settings.fallbackFontNames = []
                 } else {
-                    fontManager.editorSettings.fallbackFontNames = [newValue]
+                    settings.fallbackFontNames = [newValue]
                 }
             }
         )
-    }
-    
-    private var fontSizeBinding: Binding<CGFloat> {
-        return $fontManager.editorSettings.primaryFontSize
     }
     
     private func makeFontSizeFormatter() -> NumberFormatter {

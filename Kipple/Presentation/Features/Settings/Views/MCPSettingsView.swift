@@ -10,39 +10,30 @@ struct MCPSettingsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
-                SettingsGroup("AI Integration", includeTopDivider: false) {
-                    SettingsRow(label: "Enable MCP", isOn: $integration.enabled)
-                    caption("AI can add text, replace the clipboard, and show desktop notes without reading history.")
+        VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
+            SettingsGroup("MCP") {
+                SettingsRow(label: "Accept connections from AI clients", isOn: $integration.enabled)
+                if !integration.status.isEmpty { caption(LocalizedStringKey(integration.status)) }
+                VStack(alignment: .leading, spacing: 4) {
+                    caption("settings.ai.access.help")
                     caption("Up to 80,000 characters per item.")
-                    caption("Local programs running as your user can add text while MCP is enabled.")
-                    if !integration.status.isEmpty { caption(LocalizedStringKey(integration.status)) }
                 }
-                SettingsGroup("Add Kipple to an AI client") {
-                    copyButton(
-                        "Copy Codex add command", format: .codex,
-                        successMessage: "Codex add command copied"
-                    )
-                    copyButton(
-                        "Copy Claude Code add command", format: .claudeCode,
-                        successMessage: "Claude Code add command copied"
-                    )
-                    caption("Run the copied command in Terminal. Requires the Codex or Claude Code CLI.")
-                    caption("Kipple will be available across all projects.")
-                }
-                SettingsGroup("Configure with JSON") {
-                    copyButton(
-                        "Copy MCP settings (JSON)", format: .json,
-                        successMessage: "MCP settings (JSON) copied"
-                    )
-                    caption("Paste this JSON into an AI client's MCP configuration.")
-                }
-                if !message.isEmpty { caption(LocalizedStringKey(message)) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, SettingsLayoutMetrics.scrollHorizontalPadding)
-            .padding(.vertical, SettingsLayoutMetrics.scrollVerticalPadding)
+            SettingsGroup("Clients") {
+                SettingsRow(label: "Codex") {
+                    copyButton("Copy add command", format: .codex, successMessage: "Codex add command copied")
+                }
+                SettingsRow(label: "Claude Code") {
+                    copyButton(
+                        "Copy add command", format: .claudeCode, successMessage: "Claude Code add command copied"
+                    )
+                }
+                SettingsRow(label: "Other clients") {
+                    copyButton("Copy configuration JSON", format: .json, successMessage: "MCP settings (JSON) copied")
+                }
+            }
+            caption("settings.ai.clients.help")
+            if !message.isEmpty { caption(LocalizedStringKey(message)) }
         }
     }
 

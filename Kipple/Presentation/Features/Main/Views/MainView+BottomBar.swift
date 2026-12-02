@@ -39,12 +39,6 @@ private extension MainView {
     var bottomActionButtons: some View {
         HStack(alignment: .center, spacing: MainViewMetrics.toolbarItemSpacing) {
             bottomBarActionButton(
-                systemName: "info.circle",
-                helpKey: "About",
-                action: onOpenAbout
-            )
-
-            bottomBarActionButton(
                 systemName: "power.circle",
                 helpKey: "Quit Kipple",
                 action: showQuitConfirmationAlert
@@ -75,6 +69,7 @@ private extension MainView {
                 )
         })
         .kippleSystemCircleButton()
+        .accessibilityLabel(Text(helpKey))
         .help(Text(helpKey))
     }
 }

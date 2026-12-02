@@ -11,8 +11,8 @@ final class SimplifiedHotkeyManager {
 
     // MARK: - Properties
 
-    private var keyCode: UInt16 = 46 // M key default
-    private var modifiers: NSEvent.ModifierFlags = [.control, .option]
+    private var keyCode: UInt16 = 0
+    private var modifiers: NSEvent.ModifierFlags = []
     private let defaults: UserDefaults
     private var globalEventMonitor: Any?
     private var localEventMonitor: Any?
@@ -44,6 +44,20 @@ final class SimplifiedHotkeyManager {
         // Restart monitoring with new hotkey
         stopMonitoring()
         startMonitoring()
+    }
+
+    var hasShortcutConflict: Bool {
+        let shortcut = KeyCombination(keyCode: keyCode, modifiers: modifiers)
+        return isEnabled && GlobalShortcutAction.history.conflicts(with: shortcut, in: defaults)
+    }
+
+    /// Apply a settings change together with its enabled state.
+    func applyShortcut(_ shortcut: KeyCombination) -> Bool {
+        guard shortcut == .disabled || !shortcut.modifiers.isEmpty,
+              !GlobalShortcutAction.history.conflicts(with: shortcut, in: defaults) else { return false }
+        isEnabled = shortcut != .disabled
+        setHotkey(keyCode: shortcut.keyCode, modifiers: shortcut.modifiers)
+        return true
     }
 
     /// Refresh hotkey from settings
@@ -116,7 +130,7 @@ final class SimplifiedHotkeyManager {
             // Abort if state changed while queued
             guard self.isEnabled, currentGen == self.startGeneration else { return }
             // Abort if cleared
-            guard self.keyCode != 0, !self.modifiers.isEmpty else { return }
+            guard !self.modifiers.isEmpty else { return }
 
             if !self.isRunningTests && self.registerHotKey() {
                 return
@@ -139,8 +153,7 @@ final class SimplifiedHotkeyManager {
                 // Return nil to consume the event if it matches our hotkey
                 let eventKeyCode = event.keyCode
                 let eventModifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-                if self.keyCode != 0, !self.modifiers.isEmpty,
-                   eventKeyCode == self.keyCode && eventModifiers == self.modifiers {
+                if eventKeyCode == self.keyCode && eventModifiers == self.modifiers {
                     return nil
                 }
                 return event
@@ -188,7 +201,7 @@ final class SimplifiedHotkeyManager {
     @MainActor
     private func registerHotKey() -> Bool {
         // Do not register for empty/cleared values
-        guard keyCode != 0, !modifiers.isEmpty else { return false }
+        guard !modifiers.isEmpty else { return false }
         guard installHotKeyHandlerIfNeeded() else {
             Logger.shared.error("Main hotkey handler could not be installed.")
             return false
@@ -238,7 +251,7 @@ final class SimplifiedHotkeyManager {
     private func handleCarbonHotKey(with identifier: UInt32) {
         guard identifier == 1 else { return }
         guard isHotKeyRegistered else { return }
-        guard keyCode != 0, !modifiers.isEmpty else { return }
+        guard !modifiers.isEmpty else { return }
         SimplifiedHotkeyManager.scheduleToggleNotification()
     }
 
@@ -277,25 +290,10 @@ final class SimplifiedHotkeyManager {
     }
 
     private func loadSettings() {
-        // Use the same keys as HotkeyManager for compatibility
-        if let savedKeyCode = (defaults.object(forKey: "hotkeyKeyCode")
-            ?? defaults.object(forKey: "KippleHotkeyCode")) as? Int {
-            keyCode = UInt16(savedKeyCode)
-        }
-
-        if let savedModifiers = (defaults.object(forKey: "hotkeyModifierFlags")
-            ?? defaults.object(forKey: "KippleHotkeyModifiers")) as? UInt {
-            modifiers = NSEvent.ModifierFlags(rawValue: savedModifiers)
-        }
-
-        // If either keyCode or modifiers are cleared, treat as disabled regardless of saved flag
-        let cleared = (keyCode == 0) || modifiers.isEmpty
-        if let savedEnabled = (defaults.object(forKey: "enableHotkey")
-            ?? defaults.object(forKey: "KippleHotkeyEnabled")) as? Bool {
-            isEnabled = savedEnabled && !cleared
-        } else {
-            isEnabled = !cleared
-        }
+        let shortcut = GlobalShortcutAction.history.stored(in: defaults)
+        keyCode = shortcut.keyCode
+        modifiers = shortcut.modifiers
+        isEnabled = !modifiers.isEmpty && GlobalShortcutAction.historyEnabled(in: defaults)
     }
 
     private func saveSettings() {

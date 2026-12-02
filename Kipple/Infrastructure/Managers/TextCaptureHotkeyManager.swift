@@ -12,11 +12,8 @@ import Carbon
 final class TextCaptureHotkeyManager {
     static let shared = TextCaptureHotkeyManager()
 
-    static let keyCodeDefaultsKey = "textCaptureHotkeyKeyCode"
-    static let modifierDefaultsKey = "textCaptureHotkeyModifierFlags"
-
-    private let defaultKeyCode: UInt16 = 8 // C key
-    private let defaultModifiers: NSEvent.ModifierFlags = [.control, .shift]
+    static let keyCodeDefaultsKey = GlobalShortcutAction.capture.keyCodeKey
+    static let modifierDefaultsKey = GlobalShortcutAction.capture.modifiersKey
 
     private static let hotKeySignature: OSType = 0x4B505443 // 'KPTC'
     private static var hotKeyEventHandler: EventHandlerRef?
@@ -33,7 +30,7 @@ final class TextCaptureHotkeyManager {
     var onHotkeyTriggered: (() -> Void)?
 
     var currentHotkey: (keyCode: UInt16, modifiers: NSEvent.ModifierFlags)? {
-        guard currentKeyCode != 0, !currentModifiers.isEmpty else { return nil }
+        guard !currentModifiers.isEmpty else { return nil }
         return (currentKeyCode, currentModifiers)
     }
 
@@ -46,43 +43,27 @@ final class TextCaptureHotkeyManager {
     @discardableResult
     func applyHotKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
         let defaults = UserDefaults.standard
-        let previousKeyCode = currentKeyCode
-        let previousModifiers = currentModifiers
-
+        let candidate = KeyCombination(keyCode: keyCode, modifiers: modifiers)
+        guard candidate == .disabled || !modifiers.isEmpty,
+              !GlobalShortcutAction.capture.conflicts(with: candidate, in: defaults) else { return false }
+        let previous = currentHotkey
         stopMonitoring()
-
         currentKeyCode = keyCode
         currentModifiers = modifiers
 
-        if keyCode == 0 || modifiers.isEmpty {
-            defaults.set(0, forKey: Self.keyCodeDefaultsKey)
-            defaults.set(0, forKey: Self.modifierDefaultsKey)
-            return true
-        }
-
-        let success = startMonitoring()
-        if success {
-            defaults.set(Int(keyCode), forKey: Self.keyCodeDefaultsKey)
-            defaults.set(Int(modifiers.rawValue), forKey: Self.modifierDefaultsKey)
-            return true
-        } else {
-            // Revert to previous registration/state
-            currentKeyCode = previousKeyCode
-            currentModifiers = previousModifiers
-            defaults.set(Int(previousKeyCode), forKey: Self.keyCodeDefaultsKey)
-            defaults.set(Int(previousModifiers.rawValue), forKey: Self.modifierDefaultsKey)
-
-            if previousKeyCode != 0, !previousModifiers.isEmpty {
-                currentKeyCode = previousKeyCode
-                currentModifiers = previousModifiers
-                _ = startMonitoring()
-            }
+        guard startMonitoring() else {
+            currentKeyCode = previous?.keyCode ?? 0
+            currentModifiers = previous?.modifiers ?? []
+            _ = startMonitoring()
             return false
         }
+        defaults.set(Int(keyCode), forKey: Self.keyCodeDefaultsKey)
+        defaults.set(Int(modifiers.rawValue), forKey: Self.modifierDefaultsKey)
+        return true
     }
 
     private func startMonitoring() -> Bool {
-        guard currentKeyCode != 0, !currentModifiers.isEmpty else {
+        guard !currentModifiers.isEmpty else {
             return true
         }
 
@@ -133,23 +114,15 @@ final class TextCaptureHotkeyManager {
     private func loadInitialHotkey() {
         let defaults = UserDefaults.standard
 
+        let shortcut = GlobalShortcutAction.capture.stored(in: defaults)
         if defaults.object(forKey: Self.keyCodeDefaultsKey) == nil {
-            defaults.set(Int(defaultKeyCode), forKey: Self.keyCodeDefaultsKey)
+            defaults.set(Int(shortcut.keyCode), forKey: Self.keyCodeDefaultsKey)
         }
         if defaults.object(forKey: Self.modifierDefaultsKey) == nil {
-            defaults.set(Int(defaultModifiers.rawValue), forKey: Self.modifierDefaultsKey)
+            defaults.set(Int(shortcut.modifiers.rawValue), forKey: Self.modifierDefaultsKey)
         }
-
-        let storedKeyCode = UInt16(defaults.integer(forKey: Self.keyCodeDefaultsKey))
-        let storedModifiers = NSEvent.ModifierFlags(rawValue: UInt(defaults.integer(forKey: Self.modifierDefaultsKey)))
-
-        currentKeyCode = storedKeyCode
-        currentModifiers = storedModifiers
-
-        if storedKeyCode == 0 || storedModifiers.isEmpty {
-            return
-        }
-
+        currentKeyCode = shortcut.keyCode
+        currentModifiers = shortcut.modifiers
         _ = startMonitoring()
     }
 
@@ -196,7 +169,7 @@ final class TextCaptureHotkeyManager {
     }
 
     private func restartMonitoringIfNeeded() {
-        guard currentKeyCode != 0, !currentModifiers.isEmpty else { return }
+        guard !currentModifiers.isEmpty else { return }
         stopMonitoring()
         _ = startMonitoring()
     }
@@ -258,7 +231,7 @@ final class TextCaptureHotkeyManager {
     }
 
     private func triggerHotkey() {
-        guard currentKeyCode != 0, !currentModifiers.isEmpty else { return }
+        guard !currentModifiers.isEmpty else { return }
         onHotkeyTriggered?()
     }
 

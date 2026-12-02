@@ -10,66 +10,34 @@ import AppKit
 
 struct EditorSettingsView: View {
     @ObservedObject private var appSettings = AppSettings.shared
-    @State private var tempCopyKeyCode: UInt16 = 6  // Z key
-    @State private var tempCopyModifierFlags: NSEvent.ModifierFlags = [.command, .shift]
-    @State private var tempClearKeyCode: UInt16 = 7  // X key
-    @State private var tempClearModifierFlags: NSEvent.ModifierFlags = [.command, .shift]
-    
+    @ObservedObject private var fontManager = FontManager.shared
+    @State private var tempCopyKeyCode: UInt16 = 0
+    @State private var tempCopyModifierFlags: NSEvent.ModifierFlags = []
+    @State private var tempClearKeyCode: UInt16 = 0
+    @State private var tempClearModifierFlags: NSEvent.ModifierFlags = []
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
-                // Font Settings
-                SimpleFontSettingsView()
-                // Editor Position
-                SettingsGroup("Editor Position") {
-                    SettingsRow(label: "Position") {
-                        Picker(
-                            "",
-                            selection: Binding<String>(
-                                get: {
-                                    let current = appSettings.editorPosition
-                                    if current == "disabled" {
-                                        return appSettings.editorPositionLastEnabled
-                                    }
-                                    return current
-                                },
-                                set: { newValue in
-                                    appSettings.editorPosition = newValue
-                                }
-                            )
-                        ) {
-                            Text("Top").tag("top")
-                            Text("Bottom").tag("bottom")
-                        }
-                        .pickerStyle(SegmentedPickerStyle())
-                        .frame(width: 150)
-                    }
+        VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
+            SettingsGroup("Shortcuts") {
+                SettingsRow(label: "Save edited text to history") {
+                    HotkeyRecorderField(
+                        keyCode: $tempCopyKeyCode, modifierFlags: $tempCopyModifierFlags,
+                        onCommit: updateCopyHotkey
+                    )
                 }
-                // Editor Save Hotkey
-                SettingsGroup("Editor Save") {
-                    SettingsRow(label: "Hotkey") {
-                        HotkeyRecorderField(
-                            keyCode: $tempCopyKeyCode,
-                            modifierFlags: $tempCopyModifierFlags
-                        )
-                        .onChange(of: tempCopyKeyCode) { _, _ in updateCopyHotkey() }
-                        .onChange(of: tempCopyModifierFlags) { _, _ in updateCopyHotkey() }
-                    }
-                }
-                // Editor Clear Hotkey
-                SettingsGroup("Editor Clear") {
-                    SettingsRow(label: "Hotkey") {
-                        HotkeyRecorderField(
-                            keyCode: $tempClearKeyCode,
-                            modifierFlags: $tempClearModifierFlags
-                        )
-                        .onChange(of: tempClearKeyCode) { _, _ in updateClearHotkey() }
-                        .onChange(of: tempClearModifierFlags) { _, _ in updateClearHotkey() }
-                    }
+                SettingsRow(label: "Clear the editor text") {
+                    HotkeyRecorderField(
+                        keyCode: $tempClearKeyCode, modifierFlags: $tempClearModifierFlags,
+                        onCommit: updateClearHotkey
+                    )
                 }
             }
-            .padding(.horizontal, SettingsLayoutMetrics.scrollHorizontalPadding)
-            .padding(.vertical, SettingsLayoutMetrics.scrollVerticalPadding)
+            .id(SettingsSection.editorShortcuts)
+            Text("settings.editor.keys.help").font(.caption).foregroundStyle(.secondary)
+            SettingsGroup("Display") {
+                positionRow
+                FontSettingsRows(settings: $fontManager.editorSettings)
+            }
         }
         .onAppear {
             tempCopyKeyCode = UInt16(appSettings.editorCopyHotkeyKeyCode)
@@ -79,9 +47,34 @@ struct EditorSettingsView: View {
         }
     }
     
-    private func updateCopyHotkey() {
-        appSettings.editorCopyHotkeyKeyCode = Int(tempCopyKeyCode)
-        appSettings.editorCopyHotkeyModifierFlags = Int(tempCopyModifierFlags.rawValue)
+    private var positionRow: some View {
+        SettingsRow(label: "Editor position relative to history") {
+            Picker(
+                "",
+                selection: Binding<String>(
+                    get: {
+                        let current = appSettings.editorPosition
+                        if current == "disabled" {
+                            return appSettings.editorPositionLastEnabled
+                        }
+                        return current
+                    },
+                    set: { newValue in
+                        appSettings.editorPosition = newValue
+                    }
+                )
+            ) {
+                Text("Top").tag("top")
+                Text("Bottom").tag("bottom")
+            }
+            .pickerStyle(SegmentedPickerStyle())
+            .frame(width: 150)
+        }
+    }
+
+    private func updateCopyHotkey(_ keyCode: UInt16, _ modifiers: NSEvent.ModifierFlags) {
+        appSettings.editorCopyHotkeyKeyCode = Int(keyCode)
+        appSettings.editorCopyHotkeyModifierFlags = Int(modifiers.rawValue)
         
         NotificationCenter.default.post(
             name: NSNotification.Name("EditorCopyHotkeySettingsChanged"),
@@ -93,9 +86,9 @@ struct EditorSettingsView: View {
         )
     }
     
-    private func updateClearHotkey() {
-        appSettings.editorClearHotkeyKeyCode = Int(tempClearKeyCode)
-        appSettings.editorClearHotkeyModifierFlags = Int(tempClearModifierFlags.rawValue)
+    private func updateClearHotkey(_ keyCode: UInt16, _ modifiers: NSEvent.ModifierFlags) {
+        appSettings.editorClearHotkeyKeyCode = Int(keyCode)
+        appSettings.editorClearHotkeyModifierFlags = Int(modifiers.rawValue)
         
         NotificationCenter.default.post(
             name: NSNotification.Name("EditorClearHotkeySettingsChanged"),

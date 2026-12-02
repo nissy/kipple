@@ -13,7 +13,7 @@ import Darwin
 private typealias ScreenUpdateFunction = @convention(c) () -> Void
 
 // swiftlint:disable file_length
-private final class MainGlassWindow: NSWindow {
+final class MainGlassWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 }
@@ -158,7 +158,6 @@ final class WindowManager: NSObject, NSWindowDelegate {
 
     private var mainWindow: NSWindow?
     private var settingsWindow: NSWindow?
-    private var aboutWindow: NSWindow?
     private var itemEditorWindows: [ClipItemEditorWindow.Target: ClipItemEditorWindow] = [:]
     private var settingsCoordinator: SettingsToolbarController?
     private var settingsViewModel: SettingsViewModel?
@@ -194,8 +193,6 @@ final class WindowManager: NSObject, NSWindowDelegate {
     // Observers
     private var windowResizeObserver: NSObjectProtocol?
     private var appDidBecomeActiveObserver: NSObjectProtocol?
-    private var settingsObserver: NSObjectProtocol?
-    private var aboutObserver: NSObjectProtocol?
     var onTextCaptureRequested: (() -> Void)?
     // オープン処理中フラグ（フォーカス喪失時の自動クローズを抑止）
     private var isOpening: Bool = false
@@ -431,9 +428,6 @@ final class WindowManager: NSObject, NSWindowDelegate {
             },
             onOpenSettings: { [weak self] in
                 self?.openSettings()
-            },
-            onOpenAbout: { [weak self] in
-                self?.showAbout()
             },
             onQuitApplication: {
                 NSApplication.shared.terminate(nil)
@@ -991,7 +985,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
 
     // MARK: - Settings Window
     
-    func openSettings(tab: SettingsViewModel.Tab = .general) {
+    func openSettings(tab: SettingsViewModel.Tab = .clipboard) {
         if settingsWindow == nil {
             let viewModel = SettingsViewModel()
             let settingsView = SettingsView(viewModel: viewModel)
@@ -1000,7 +994,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
             let window = NSWindow(contentViewController: hostingController)
             window.title = localizedSettingsWindowTitle()
             window.styleMask = [.titled, .closable]
-            window.setContentSize(NSSize(width: 460, height: 380))
+            window.setContentSize(SettingsLayoutMetrics.preferredSize)
             window.isReleasedWhenClosed = false
             window.titleVisibility = .visible
             window.titlebarAppearsTransparent = false
@@ -1015,89 +1009,30 @@ final class WindowManager: NSObject, NSWindowDelegate {
             settingsViewModel = viewModel
 
             settingsWindow = window
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(settingsWindowWillClose(_:)), name: NSWindow.willCloseNotification, object: window
+            )
             updateLocalization()
         }
 
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
         settingsViewModel?.selectedTab = tab
-
-        if let observer = settingsObserver {
-            NotificationCenter.default.removeObserver(observer)
-        }
-
-        settingsObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: settingsWindow,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                NSApp.setActivationPolicy(.accessory)
-                if let observer = self?.settingsObserver {
-                    NotificationCenter.default.removeObserver(observer)
-                    self?.settingsObserver = nil
-                }
-                self?.settingsCoordinator = nil
-                self?.settingsViewModel = nil
-                self?.settingsWindow = nil
-            }
-        }
     }
-    
-    // MARK: - About Window
-    
-    func showAbout() {
-        if aboutWindow == nil {
-            let aboutView = AboutView()
-            let hostingController = NSHostingController(rootView: aboutView)
-            
-            aboutWindow = NSWindow(contentViewController: hostingController)
-            aboutWindow?.title = localizedAboutWindowTitle()
-            aboutWindow?.styleMask = [.titled, .closable]
-            aboutWindow?.isMovableByWindowBackground = true
-            aboutWindow?.setContentSize(NSSize(width: 340, height: 360))
-            aboutWindow?.center()
-            aboutWindow?.isReleasedWhenClosed = false
-            if let window = aboutWindow,
-               !window.collectionBehavior.contains(.moveToActiveSpace) {
-                // 常に現在のSpaceに追従させ、画面切り替えを防ぐ
-                window.collectionBehavior.insert(.moveToActiveSpace)
-            }
-        } else {
-            aboutWindow?.title = localizedAboutWindowTitle()
-        }
 
-        if let window = aboutWindow,
-           !window.collectionBehavior.contains(.moveToActiveSpace) {
-            window.collectionBehavior.insert(.moveToActiveSpace)
-        }
-        
-        centerAboutWindowOnActiveScreen()
-
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        aboutWindow?.makeKeyAndOrderFront(nil)
-        
-        if let observer = aboutObserver {
-            NotificationCenter.default.removeObserver(observer)
-        }
-        
-        aboutObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: aboutWindow,
-            queue: .main
-        ) { _ in
-            Task { @MainActor in
-                NSApp.setActivationPolicy(.accessory)
-            }
-        }
+    @objc private func settingsWindowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === settingsWindow else { return }
+        NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: window)
+        settingsCoordinator = nil
+        settingsViewModel = nil
+        settingsWindow = nil
+        NSApp.setActivationPolicy(.accessory)
     }
 
     private func updateLocalization() {
         mainWindow?.title = localizedMainWindowTitle()
         settingsWindow?.title = localizedSettingsWindowTitle()
         settingsCoordinator?.refreshLocalization()
-        aboutWindow?.title = localizedAboutWindowTitle()
         for window in itemEditorWindows.values {
             window.title = appSettings.localizedString(window.target.titleKey)
         }
@@ -1109,23 +1044,6 @@ final class WindowManager: NSObject, NSWindowDelegate {
 
     private func localizedSettingsWindowTitle() -> String {
         appSettings.localizedString("Settings", comment: "Settings window title")
-    }
-
-    private func localizedAboutWindowTitle() -> String {
-        appSettings.localizedString("AboutWindowTitle", comment: "About window title")
-    }
-    
-    private func centerAboutWindowOnActiveScreen() {
-        guard let window = aboutWindow else { return }
-        guard let screen = mainWindow?.screen ?? NSScreen.main else {
-            window.center()
-            return
-        }
-        var frame = window.frame
-        let visibleFrame = screen.visibleFrame
-        frame.origin.x = visibleFrame.midX - frame.width / 2
-        frame.origin.y = visibleFrame.midY - frame.height / 2
-        window.setFrame(frame, display: false, animate: false)
     }
 
     // MARK: - Focus Management

@@ -25,8 +25,8 @@ final class SettingsToolbarController: NSObject, NSToolbarDelegate {
     private let appSettings = AppSettings.shared
     private var localizationCancellable: AnyCancellable?
     private var isWindowSizeUpdateScheduled = false
-    private let minimumContentSize = NSSize(width: 430, height: 300)
-    private let fixedContentSize = NSSize(width: 480, height: 600)
+    private let minimumContentSize = SettingsLayoutMetrics.minimumSize
+    private let fixedContentSize = SettingsLayoutMetrics.preferredSize
     private var usesFixedSize: Bool {
         (defaults.string(forKey: AppSettings.Keys.windowAnimation) ?? "none") == "none"
     }
@@ -215,31 +215,11 @@ extension SettingsViewModel.Tab {
     }
 
     var toolbarIdentifier: NSToolbarItem.Identifier {
-        switch self {
-        case .general:
-            return NSToolbarItem.Identifier("com.kipple.settings.general")
-        case .editor:
-            return NSToolbarItem.Identifier("com.kipple.settings.editor")
-        case .clipboard:
-            return NSToolbarItem.Identifier("com.kipple.settings.clipboard")
-        case .desktopNotes:
-            return NSToolbarItem.Identifier("com.kipple.settings.desktopNotes")
-        case .permission:
-            return NSToolbarItem.Identifier("com.kipple.settings.permission")
-        case .ai:
-            return NSToolbarItem.Identifier("com.kipple.settings.ai")
-        }
+        NSToolbarItem.Identifier("com.kipple.settings." + rawValue)
     }
 
     init?(toolbarIdentifier: NSToolbarItem.Identifier) {
-        switch toolbarIdentifier.rawValue {
-        case "com.kipple.settings.general": self = .general
-        case "com.kipple.settings.editor": self = .editor
-        case "com.kipple.settings.clipboard": self = .clipboard
-        case "com.kipple.settings.desktopNotes": self = .desktopNotes
-        case "com.kipple.settings.permission": self = .permission
-        case "com.kipple.settings.ai": self = .ai
-        default: return nil
-        }
+        guard let tab = Self.allCases.first(where: { $0.toolbarIdentifier == toolbarIdentifier }) else { return nil }
+        self = tab
     }
 }

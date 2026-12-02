@@ -78,7 +78,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleName: Kipple
         INFOPLIST_KEY_CFBundleDisplayName: Kipple
-        INFOPLIST_KEY_NSHumanReadableCopyright: Copyright © 2025 Kipple. All rights reserved.
+        INFOPLIST_FILE: $(DERIVED_FILE_DIR)/KippleBuildInfo.plist
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_LSUIElement: YES
         PRODUCT_NAME: $(APP_PRODUCT_NAME)
@@ -114,8 +114,24 @@ targets:
           - cmark-gfm-extensions
       - package: SwiftDiff
       - package: Yams
-    preBuildScripts: []
-    postBuildScripts: []
+    preBuildScripts:
+      - name: Stamp app build date
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(KIPPLE_SOURCE_ROOT)/Config/KippleUpdates.plist
+        outputFiles:
+          - $(DERIVED_FILE_DIR)/KippleBuildInfo.plist
+        script: |
+          set -eu
+          plist="$SCRIPT_OUTPUT_FILE_0"
+          if [ "${KIPPLE_INCLUDE_UPDATER_INFO:-NO}" = YES ]; then
+            /bin/cp "$SCRIPT_INPUT_FILE_0" "$plist"
+          else
+            /usr/bin/plutil -create xml1 "$plist"
+          fi
+          built_at=$(/bin/date '+%Y-%m-%d %H:%M:%S %Z')
+          /usr/bin/plutil -insert KippleBuildDate -string "$built_at" "$plist"
+          /usr/bin/plutil -insert NSHumanReadableCopyright -string "© ${built_at%%-*} Kipple" "$plist"
 
   KippleMCP:
     type: tool
