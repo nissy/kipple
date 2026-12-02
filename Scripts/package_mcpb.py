@@ -38,7 +38,9 @@ def main():
         binary = zipfile.ZipInfo("server/KippleMCP")
         binary.external_attr = 0o100755 << 16
         bundle.writestr(binary, helper.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
-        bundle.write(project / "MCP.md", "README.md")
+        for guide, readme in (("MCP.md", "README.md"), ("MCP.ja.md", "README.ja.md")):
+            text = (project / guide).read_text(encoding="utf-8")
+            bundle.writestr(readme, text.replace("](MCP.", "](README."))
         bundle.write(project / "Kipple/Resources/MCP-ThirdPartyNotices.txt", "THIRD_PARTY_NOTICES.txt")
     print(args.output.resolve())
 

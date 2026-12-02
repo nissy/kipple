@@ -1,18 +1,20 @@
-# Kipple の MCP 連携
+# Kipple MCP integration
 
-外部AIから本文を受け取り、Kippleの履歴へ登録して先頭の1件をクリップボードにコピーします。
-登録時に、デスクトップ付箋として表示する項目を指定できます。
-他のアプリへの自動貼り付けや、履歴・クリップボードの読み取りは行いません。
+[日本語](MCP.ja.md)
 
-## 初回設定
+Use the Model Context Protocol (MCP) to send text from an AI assistant to Kipple. Kipple saves the items to your history and copies the first one to the macOS clipboard. In v2.3.1, you can also ask it to show individual items as desktop notes.
 
-1. Kippleの「設定 → AI連携」でMCPを有効にします。
-2. 「接続設定をコピー」を押し、AIクライアントのMCP設定に登録します。
-3. AIに「この文章をKippleに登録して」と依頼します。
+The integration gives clients write-only access. They cannot read your clipboard or saved history, or paste into another app on your behalf.
 
-接続設定には同梱ヘルパーの実行パスだけが含まれます。接続トークン・接続ID・接続名の入力はありません。
-複数のクライアントに同じ設定を登録できます。MCPをオフにして再びオンにしても設定は変わりません。
-アプリの設置場所を変更した場合は、新しいパスの設定をコピーし直してください。
+## Set up your client
+
+1. In Kipple, open **Settings → AI Integration** and turn on **Accept connections from AI clients** (**Enable MCP** in v2.2.10).
+2. For Codex or Claude Code, copy the add command for your CLI and run it in Terminal with that CLI installed. For other clients, copy the configuration JSON and paste it into the client’s MCP settings.
+3. Ask your assistant to “Save this reply to Kipple.” The reply will appear in your history and be ready to paste.
+
+The configuration points to the helper bundled with Kipple. You can use the same configuration in multiple clients without entering a token, connection ID, or connection name. It stays valid if you turn MCP off and on. If you move the app, copy the configuration again to pick up the new path.
+
+For a client that uses JSON, the configuration looks like this when Kipple is installed in Applications. Adapt the surrounding structure to your client’s configuration format.
 
 ```json
 {
@@ -24,88 +26,60 @@
 }
 ```
 
-設定ファイルの形式はAIクライアントに合わせてください。
-対応クライアントでは、署名済みヘルパーを含む `.mcpb` も利用できます。認証情報の入力は不要です。
+Kipple.app includes the helper used in this configuration. Compatible clients can also use a separately built `.mcpb` bundle. The v2.2.10 release does not include a standalone `.mcpb` download.
 
-## 登録ツール
+## Add items
 
-`kipple_add_items` を公開します。
+Kipple exposes one tool, `kipple_add_items`. This request saves a draft reply to history and copies it to the clipboard.
 
 ```json
 {
   "requestId": "dfd42916-d841-4785-98a1-06e49169714a",
   "items": [
     {
-      "content": "そのまま登録する本文",
-      "title": "返信文案",
-      "desktopNote": true
+      "content": "Thanks for the update. Friday works for me.",
+      "title": "Draft reply"
     }
   ]
 }
 ```
 
-- `requestId`: UUID。24時間以内の再送では同じIDを使います。
-- `items`: 1〜50件。本文 `content` は各項目に必須です。
-- `title`: 用途が分かる短いタイトル。任意、最大120文字。
-- `desktopNote`: 任意の真偽値。`true` の項目を付箋として表示します。省略時は `false` です。
+| Field | Meaning |
+| --- | --- |
+| `requestId` | A UUID for this request. Reuse it when retrying the same request within 24 hours. |
+| `items` | An array of 1 to 50 items. |
+| `content` | Required for each item. Send the exact text to save, up to 80,000 Unicode code points. |
+| `title` | An optional title of up to 120 Unicode code points. |
+| `desktopNote` | In v2.3.1, add `"desktopNote": true` to show the item as a desktop note. The default is `false`. Omit this field in v2.2.10. |
 
-各項目は `content`、`title`、`desktopNote` を受け付けます。その他の項目は `INVALID_INPUT` で拒否します。
+Fields your version of Kipple does not recognize return `INVALID_INPUT`. Send the text itself. The tool does not read from file paths or append text to an existing item.
 
-本文は **1件80,000文字まで** です。JSON Schemaに合わせUnicodeコードポイント数で数えます。
-日本語・半角英数字・単独の絵文字は通常1文字ですが、結合文字や複数コードポイントからなる絵文字はその数だけ数えます。
-UTF-8の256KiB制限はありません。例えば単独の絵文字80,000文字（320,000バイト）も受け付けます。
+The text limit counts Unicode code points, as JSON Schema does. A Japanese character or a single-code-point emoji counts as one. Combining marks and multi-code-point emoji count once per code point. For example, 80,000 four-byte, single-code-point emoji fit in one item (320,000 UTF-8 bytes). There is no separate 256 KiB limit per item.
 
-空文字、NUL、80,001文字以上の本文は拒否します。切り捨てや分割登録はしません。
-バッチ内に不正な項目があれば全件を拒否し、クリップボードも変更しません。
-通信全体の上限はJSON 24MiB、バッチ本文合計16MiBです。
-ファイルパス入力と追記ツールは提供しません。AI側から本文を直接送ってください。
+Kipple rejects empty text, text containing NUL, and text over the limit. It does not truncate or split items. If any item is invalid, the entire batch is rejected before the clipboard is changed. The JSON request limit is 24 MiB, and the combined item text limit is 16 MiB in UTF-8. If the entries in the batch that count toward your history limit would exceed that limit on their own, Kipple returns `CAPACITY_EXCEEDED`.
 
-全件を履歴へ登録し、先頭の本文をコピーします。履歴の登録元はMCPと表示します。
-同じ本文の付箋が開いていれば、その付箋を2秒間手前に表示します。
-本文・Title・登録元・初回登録日時を通常の履歴として保存します。
-既存の同一本文と統合するときは、ID・カテゴリ・初回登録日時を維持します。
-Titleが省略された場合は既存のTitleを引き継ぎます。
-履歴の詳細でTitleを変更しても、クリップボードや履歴の順序は変わりません。
+After saving the items, Kipple clears any active paste queue when it copies the first item’s text. In v2.3.1, if you set `desktopNote` to `true` and a note with that text is already open, Kipple brings it to the front for two seconds.
 
-## 再送と結果
+Items with identical text share one history entry. If two items in the same request have the same text but their titles differ after merging, the entire request returns `INVALID_INPUT`.
 
-同じ `requestId`・同じ内容なら、保存済み結果を返します。再登録、再コピー、付箋の再表示はしません。
-同じIDで違う内容を送ると `REQUEST_ID_CONFLICT` を返します。
-処理記録は24時間保持します。本文やタイトルは応答に含めません。
+When an item matches existing text, Kipple keeps its ID, manual category settings, and any recorded creation time. New entries show `MCP` as the source app. In v2.3.1, if you removed the source app or creation time in the history details, registering the text again leaves those fields empty. Omitting `title` preserves the existing title. You can rename an item in its history details without changing the clipboard or the order of your history.
 
-履歴保存とmacOSのクリップボード更新は一括確定できません。
-保存後にコピーが失敗した場合は `clipboard_failed`、結果を確定できない場合は `clipboard_unknown` を返します。
-付箋に指定した項目の結果には、表示の成否を示す `desktopNote`（`posted`・`failed`・`unknown`）が含まれます。
-コピー成功後に付箋の表示が失敗した場合、全体の `status` は `desktop_note_failed` です。
-MCPを無効にすると進行中の未確定処理も止め、書き込み直前にも有効状態を確認します。
-既に保存された履歴は取り消しません。
+## Retries and results
 
-## ローカル通信
+A saved result can be reused for 24 hours after the original request was received. Within that window, retrying with the same `requestId` and payload returns the saved result with `replayed: true`. Kipple does not add the items, copy the text, or show the notes again. Reusing the ID with a different payload returns `REQUEST_ID_CONFLICT`.
 
-stdioヘルパーから同一ユーザー専用のUnix domain socketに通信します。
-HTTP/TCPポートは開きません。ソケットの権限は0600とし、接続元ユーザーを確認します。
-同じユーザーのローカルプログラムを信頼する設計で、クライアントごとの認証や失効は行いません。
-MCPを通してファイルを読ませる機能もありません。
+After 24 hours, Kipple treats the same ID as a new request. It removes expired records the next time it writes a request record. Responses omit item text and titles.
 
-接続トークンは生成・保存しません。Keychainの読み書きもありません。
-クリップボードには本文だけを書き込みます。管理マーカーや内部署名鍵は使いません。
-再送時の内容照合にはリクエストのSHA-256を使い、処理結果とともにローカルDBへ保存します。
-旧接続設定や旧保存形式の移行・互換処理は提供しません。
+Kipple accepts up to 60 registration requests in a rolling 60-second window across all clients. Retries count toward this limit and can return `RATE_LIMITED` while it is in effect.
 
-## 開発と配布
+Saving history and updating the macOS clipboard are separate operations. If copying fails after the items have been saved, the status is `clipboard_failed`. If Kipple cannot confirm the outcome of the clipboard write, it returns `clipboard_unknown`.
 
-`project.yml` からアプリと同梱ヘルパーを生成します。
-Releaseでは、本体とヘルパーに同じApp Groupの署名・権限が必要です。
-署名を省くDebugでは、両者が `/private/tmp/kipple-mcp-debug-<ユーザーID>/mcp.sock` を使います。
-専用ディレクトリは同じユーザーが所有する0700の実ディレクトリに限定し、シンボリックリンクは拒否します。
-テストホストにはさらに `-test-<プロセスID>` を付け、実行中の開発版の通信先から分離します。
-ReleaseでApp Groupが使えない場合にDebugの通信先へ切り替える処理はありません。
+For each requested note, the item’s `desktopNote` result is `posted`, `failed`, or `unknown`. If the copy succeeds but a note fails to appear, the overall `status` is `desktop_note_failed`.
 
-```sh
-make lint
-make test
-make mcpb MCP_HELPER=build/release/Kipple.app/Contents/Helpers/KippleMCP
-```
+Turning off MCP stops pending operations. Kipple checks that the integration is still enabled just before writing. Items already saved remain in history.
 
-署名を省く単体テストだけでは配布構成のApp Group到達性を確認できません。
-リリース前に署名済みアプリで、実際のAIクライアントから接続・登録を確認してください。
+## Local communication
+
+The client communicates with the helper over standard input and output. The helper connects to Kipple through a Unix domain socket restricted to the current user (mode `0600`). Kipple checks the connecting user and opens no HTTP or TCP port. Local programs running as that user are trusted while MCP is enabled. There is no per-client authentication or revocation, and MCP clients cannot use the integration to read files.
+
+Kipple does not generate or store connection tokens or access the Keychain for this integration. It writes only the submitted text to the clipboard and uses no tracking markers or internal signing keys. To recognize retries, Kipple stores a SHA-256 digest of the request alongside its result in the local database.
