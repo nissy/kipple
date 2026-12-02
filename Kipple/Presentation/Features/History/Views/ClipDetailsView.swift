@@ -19,7 +19,7 @@ struct ClipDetailsView: View {
     @State private var title: String
     @State private var content: String
     @State private var categoryChanges: [UUID: Bool] = [:]
-    @State private var errorMessage: LocalizedStringKey?
+    @State private var saveError: (any Error)?
     @State private var isSaving = false
 
     init(
@@ -80,8 +80,8 @@ struct ClipDetailsView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let errorMessage {
-                Text(errorMessage).font(.callout).foregroundStyle(.red)
+            if let saveError {
+                Text(LocalizedStringKey(clipItemEditErrorMessage(saveError))).font(.callout).foregroundStyle(.red)
             }
             HStack(spacing: 10) {
                 Spacer()
@@ -108,6 +108,11 @@ struct ClipDetailsView: View {
                 .frame(height: 26)
                 .focused($focused, equals: .title)
                 .accessibilityLabel(Text("Title"))
+                .onChange(of: title) {
+                    if case .invalidTitle = saveError as? ClipItemEditError, MCPInputValidation.isValidTitle(title) {
+                        saveError = nil
+                    }
+                }
                 .onSubmit { focused = .content }
             bodyField
                 .frame(minHeight: minimumHeight, maxHeight: showsDetails ? .infinity : minimumHeight)
@@ -260,7 +265,7 @@ struct ClipDetailsView: View {
         let content = editedContent
         isSaving = true
         onSavingChanged(true)
-        errorMessage = nil
+        saveError = nil
         Task {
             defer {
                 isSaving = false
@@ -282,7 +287,7 @@ struct ClipDetailsView: View {
                     let availableIDs = Set(categoryStore.assignable().map(\.id))
                     categoryChanges = categoryChanges.filter { availableIDs.contains($0.key) }
                 }
-                errorMessage = LocalizedStringKey(clipItemEditErrorMessage(error))
+                saveError = error
             }
         }
     }

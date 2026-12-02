@@ -243,6 +243,47 @@ final class WindowSheetBehaviorTests: XCTestCase {
         XCTAssertEqual(saved.first?.content, "議事録")
     }
 
+    func testCorrectingAnOverlongTitleClearsItsErrorBeforeSavingAgain() async throws {
+        let repository = try SwiftDataRepository.make(inMemory: true)
+        let service = ModernClipboardService(testRepository: repository)
+        let adapter = ModernClipboardServiceAdapter(modernService: service, refreshPeriodically: false)
+        let manager = WindowManager()
+        let window = manager.openItemEditor(nil, adapter: adapter)
+        defer { window.close() }
+
+        let body = try XCTUnwrap(window.contentView.flatMap(findEditor))
+        body.insertText("本文", replacementRange: body.selectedRange())
+        let title = try focusTitle(in: window)
+        title.insertText(String(repeating: "a", count: 121), replacementRange: title.selectedRange())
+        let save = AppSettings.shared.localizedString("Save")
+        XCTAssertEqual(try find(save, in: window, role: .button).accessibilityPerformPress?(), true)
+        let warning = AppSettings.shared.localizedString("Enter a title of up to 120 characters.")
+        func visibleMessages() -> [String] {
+            descendants(of: window).filter { $0.accessibilityRole?() == .staticText }.compactMap { node in
+                let selector = NSSelectorFromString("accessibilityValue")
+                return node.responds(to: selector)
+                    ? node.perform(selector)?.takeUnretainedValue() as? String : node.accessibilityLabel?()
+            }
+        }
+        func expectWarning(_ visible: Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(2)
+            while visibleMessages().contains(warning) != visible && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(visibleMessages().contains(warning), visible, "Expected \(warning), found \(visibleMessages())")
+        }
+        try await expectWarning(true)
+        let field = try focusTitle(in: window)
+        field.insertText("aaa", replacementRange: NSRange(location: 0, length: field.string.utf16.count))
+        try await expectWarning(false)
+        XCTAssertTrue(window.isVisible)
+        XCTAssertEqual(try find(save, in: window, role: .button).accessibilityPerformPress?(), true)
+        let saveDeadline = ContinuousClock.now + .seconds(3)
+        while window.isVisible && ContinuousClock.now < saveDeadline { try await Task.sleep(for: .milliseconds(20)) }
+        let saved = try await repository.loadAll()
+        XCTAssertEqual(saved.first?.title, "aaa")
+    }
+
     private func focusTitle(in window: NSWindow) throws -> NSTextView {
         activateAccessibilityTree()
         _ = try find(AppSettings.shared.localizedString("Title"), in: window, role: .textField)

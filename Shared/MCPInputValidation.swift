@@ -19,9 +19,13 @@ enum MCPInputValidation {
         return try JSONDecoder().decode(MCPRegistration.self, from: data)
     }
 
+    static func isValidTitle(_ title: String) -> Bool {
+        title.unicodeScalars.count <= 120 && !title.contains("\0")
+    }
+
     static func title(_ title: String?) throws -> String? {
         guard let title else { return nil }
-        guard title.unicodeScalars.count <= 120, !title.contains("\0") else { throw MCPFailure.invalidInput }
+        guard isValidTitle(title) else { throw MCPFailure.invalidInput }
         let normalized = title.components(separatedBy: .newlines)
             .joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
