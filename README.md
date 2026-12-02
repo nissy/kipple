@@ -13,7 +13,7 @@ Kipple is a clipboard history app for the Mac menu bar. Find text you copied ear
 - Edit text before pasting, or format JSON and YAML.
 - Compare copied text with a selection in another app and see the differences side by side.
 - Select part of the screen and copy text from an image with OCR.
-- Save an AI assistant’s response to your clipboard history. [MCP setup guide in Japanese](MCP.md)
+- Save an AI assistant’s response to your clipboard history. [MCP setup guide](MCP.md)
 
 <img width="694" height="795" src="https://github.com/user-attachments/assets/e33910d1-d4ee-455e-865d-ae0d5bfac36d" />
 
