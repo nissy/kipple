@@ -15,6 +15,7 @@ struct SimpleLineNumberView: NSViewRepresentable {
     let isEditable: Bool
     let onDoubleClick: (() -> Void)?
     let onEscape: (() -> Void)?
+    var textColor: NSColor = .textColor
     var rulerBackgroundColor: NSColor = .clear
     let onScrollChange: ((CGFloat) -> Void)?
     
@@ -159,7 +160,7 @@ struct SimpleLineNumberView: NSViewRepresentable {
             let fullRange = NSRange(location: 0, length: attributedString.length)
             attributedString.addAttribute(.font, value: font, range: fullRange)
             attributedString.addAttribute(.paragraphStyle, value: paragraphStyle, range: fullRange)
-            attributedString.addAttribute(.foregroundColor, value: NSColor.textColor, range: fullRange)
+            attributedString.addAttribute(.foregroundColor, value: textColor, range: fullRange)
             textView.textStorage?.setAttributedString(attributedString)
         }
         
@@ -167,7 +168,7 @@ struct SimpleLineNumberView: NSViewRepresentable {
         textView.typingAttributes = [
             .font: font,
             .paragraphStyle: paragraphStyle,
-            .foregroundColor: NSColor.textColor
+            .foregroundColor: textColor
         ]
         
         // テキストコンテナの最小サイズを維持
@@ -191,7 +192,7 @@ struct SimpleLineNumberView: NSViewRepresentable {
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextCompletionEnabled = false
         textView.smartInsertDeleteEnabled = false
-        textView.textColor = .textColor
+        textView.textColor = textColor
         
         // CotEditorから学んだ重要な設定
         textView.layoutManager?.usesFontLeading = false
@@ -249,7 +250,6 @@ struct SimpleLineNumberView: NSViewRepresentable {
     }
 
     private func applyEditorTextColor(to textView: NSTextView) {
-        let textColor = NSColor.textColor
         textView.textColor = textColor
         textView.typingAttributes[.foregroundColor] = textColor
 
@@ -273,7 +273,7 @@ struct SimpleLineNumberView: NSViewRepresentable {
         textView.typingAttributes = [
             .font: font,
             .paragraphStyle: paragraphStyle,
-            .foregroundColor: NSColor.textColor
+            .foregroundColor: textColor
         ]
         
         // 既存のテキストへの適用は削除（makeNSViewで属性付き文字列として設定するため）

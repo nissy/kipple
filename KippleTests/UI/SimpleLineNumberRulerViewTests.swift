@@ -4,11 +4,73 @@
 //
 
 import XCTest
-import AppKit
+import SwiftUI
 @testable import Kipple
 
 @MainActor
 final class SimpleLineNumberRulerViewTests: XCTestCase {
+    func testLiveEditorPreviewIsSlightlyDimmerThanHistoryUntilEditing() throws {
+        func section(_ text: String, editing: Bool = false, locked: Bool = false) -> MainViewEditorSection {
+            MainViewEditorSection(
+                editorText: .constant(text), isAlwaysOnTop: .constant(false), isEditing: editing, isLocked: locked,
+                onToggleAlwaysOnTop: {}, onBeginEditing: {}, onCommitEditing: {}, onClear: {}
+            )
+        }
+
+        let host = NSHostingView(rootView: section("コピー"))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 160),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let editor = try XCTUnwrap(findEditor(in: host))
+        try checkLiveEditorColor(editor, preview: true)
+
+        host.rootView = section("次のコピー")
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(editor.string, "次のコピー")
+        try checkLiveEditorColor(editor, preview: true)
+
+        host.rootView = section("次のコピー", editing: true)
+        host.layoutSubtreeIfNeeded()
+        try checkLiveEditorColor(editor, preview: false)
+
+        host.rootView = section("次のコピー", editing: true, locked: true)
+        host.layoutSubtreeIfNeeded()
+        try checkLiveEditorColor(editor, preview: true)
+    }
+
+    private func findEditor(in view: NSView) -> LiveEditorTextView? {
+        if let editor = view as? LiveEditorTextView { return editor }
+        return view.subviews.lazy.compactMap { self.findEditor(in: $0) }.first
+    }
+
+    private func checkLiveEditorColor(_ editor: NSTextView, preview: Bool) throws {
+        XCTAssertEqual(editor.isEditable, !preview)
+        let storage = try XCTUnwrap(editor.textStorage)
+        guard storage.length > 0 else { return XCTFail("Expected live editor content") }
+        let body = try XCTUnwrap(storage.attribute(.foregroundColor, at: storage.length - 1, effectiveRange: nil)
+                                 as? NSColor)
+        let typing = try XCTUnwrap(editor.typingAttributes[.foregroundColor] as? NSColor)
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
+            appearance.performAsCurrentDrawingAppearance {
+                guard let color = body.usingColorSpace(.sRGB),
+                      let history = NSColor.labelColor.usingColorSpace(.sRGB),
+                      let secondary = NSColor.secondaryLabelColor.usingColorSpace(.sRGB) else {
+                    return XCTFail("Could not resolve editor colors for \(name)")
+                }
+                XCTAssertEqual(color, typing.usingColorSpace(.sRGB))
+                if preview {
+                    XCTAssertEqual(color.redComponent, history.redComponent, accuracy: 0.001)
+                    XCTAssertLessThan(color.alphaComponent, history.alphaComponent)
+                    XCTAssertGreaterThan(color.alphaComponent, secondary.alphaComponent)
+                } else {
+                    XCTAssertEqual(color, NSColor.textColor.usingColorSpace(.sRGB))
+                }
+            }
+        }
+    }
+
     func testPreviewAndEditorTextFollowAppearance() throws {
         for isEditable in [false, true] {
             let editor = SimpleLineNumberView(
