@@ -34,9 +34,16 @@ struct SettingsView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(LocalizedStringKey(viewModel.selectedTab.titleKey))
-                                .font(.system(size: 24, weight: .bold))
-                                .accessibilityAddTraits(.isHeader)
+                            Label {
+                                Text(LocalizedStringKey(viewModel.selectedTab.titleKey))
+                            } icon: {
+                                Image(systemName: viewModel.selectedTab.symbolName)
+                                    .imageScale(.small)
+                                    .foregroundStyle(.primary)
+                                    .accessibilityHidden(true)
+                            }
+                            .font(.system(size: 18, weight: .semibold))
+                            .accessibilityAddTraits(.isHeader)
                             if let introduction = viewModel.selectedTab.introduction {
                                 Text(introduction).foregroundStyle(.secondary)
                             }
